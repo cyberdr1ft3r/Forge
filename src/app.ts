@@ -190,11 +190,16 @@ function nginxBackendMarkup(site: NginxStudioSite, backend: NginxStudioBackend, 
   </div></article>`;
 }
 
-function wardrobePanel(site: NginxStudioSite, id: string, title: string, summary: string, controls: string): string {
+function wardrobeGroup(title: string, panels: readonly string[]): string {
+  const content = panels.join('');
+  return content === '' ? '' : `<div class="wardrobe-group"><h4>${title}</h4><div>${content}</div></div>`;
+}
+
+function wardrobePanel(site: NginxStudioSite, id: string, title: string, controls: string): string {
   if (controls === '') return '';
   const key = `${site.key}-${id}`;
   const open = wardrobeOpen.get(key) ?? (nginxStudio.mode === 'advanced');
-  return `<details class="wardrobe-panel" data-wardrobe-id="${key}"${open ? ' open' : ''}><summary><strong>${title}</strong><small>${summary}</small></summary><div class="wardrobe-controls">${controls}</div></details>`;
+  return `<details class="wardrobe-panel" data-wardrobe-id="${key}"${open ? ' open' : ''}><summary><strong>${title}</strong><small id="${key}-status" class="wardrobe-status"></small></summary><div class="wardrobe-controls">${controls}</div></details>`;
 }
 
 function nginxWorkflowMarkup(site: NginxStudioSite): string {
@@ -220,17 +225,13 @@ function nginxWardrobeMarkup(site: NginxStudioSite, tls: string): string {
   const timeouts = `<fieldset><legend>Request size & timeouts</legend><div class="field-grid">${nginxCheckbox('site', site.key, 'requestTimeouts', 'Configure bounded request handling', site.requestTimeouts, 'Set explicit request-size and inactivity limits; proxy sites also receive upstream timeouts.')}${site.requestTimeouts ? `${nginxInput('site', site.key, 'clientMaxBodySizeMb', 'Maximum request body (MiB)', site.clientMaxBodySizeMb, 'Bounded from 1 to 1024 MiB.', 'number')}${nginxInput('site', site.key, 'clientBodyTimeoutSeconds', 'Client body timeout (seconds)', site.clientBodyTimeoutSeconds, 'Between successive body reads, 1–300.', 'number')}${nginxInput('site', site.key, 'clientHeaderTimeoutSeconds', 'Client header timeout (seconds)', site.clientHeaderTimeoutSeconds, 'Complete request-header timeout, 1–300.', 'number')}${nginxInput('site', site.key, 'sendTimeoutSeconds', 'Client send timeout (seconds)', site.sendTimeoutSeconds, 'Between response writes, 1–3600.', 'number')}${site.workflow === 'reverse-proxy' ? `${nginxInput('site', site.key, 'proxyConnectTimeoutSeconds', 'Proxy connect timeout (seconds)', site.proxyConnectTimeoutSeconds, 'Connection establishment, 1–75.', 'number')}${nginxInput('site', site.key, 'proxySendTimeoutSeconds', 'Proxy send timeout (seconds)', site.proxySendTimeoutSeconds, 'Between upstream request writes, 1–3600.', 'number')}${nginxInput('site', site.key, 'proxyReadTimeoutSeconds', 'Proxy read timeout (seconds)', site.proxyReadTimeoutSeconds, 'Between upstream response reads; account for SSE/WebSocket heartbeats.', 'number')}` : ''}` : ''}</div></fieldset>`;
   const compression = `<fieldset><legend>Compression</legend><div class="field-grid">${nginxCheckbox('site', site.key, 'compression', 'Enable gzip compression', site.compression, 'Use a closed MIME allowlist and bounded compression settings.')}${site.compression ? `${nginxSelect('site', site.key, 'compressionPreset', 'MIME preset', site.compressionPreset, 'text/html is always handled by Nginx when gzip is enabled.', [{value: 'web', label: 'Web assets'}, {value: 'api', label: 'API text'}, {value: 'broad', label: 'Broad text assets'}])}${nginxInput('site', site.key, 'compressionMinLengthBytes', 'Minimum length (bytes)', site.compressionMinLengthBytes, 'Responses below 256–65536 bytes are not compressed.', 'number')}${nginxInput('site', site.key, 'compressionLevel', 'Compression level', site.compressionLevel, 'CPU/bandwidth tradeoff from 1 to 9.', 'number')}${nginxCheckbox('site', site.key, 'compressionVary', 'Emit Vary: Accept-Encoding', site.compressionVary, 'Preserve cache correctness across compressed and uncompressed variants.')}<p class="mode-warning">Compression can expose secrets when a response mixes confidential data with attacker-controlled input. Exclude sensitive responses upstream.</p>` : ''}</div></fieldset>`;
   const buffering = site.workflow === 'reverse-proxy' ? `<fieldset><legend>Proxy buffering</legend><div class="field-grid">${nginxCheckbox('site', site.key, 'proxyBuffering', 'Configure proxy buffering', site.proxyBuffering, 'Choose bounded buffering or streaming behavior for every proxy route on this site.')}${site.proxyBuffering ? `${nginxSelect('site', site.key, 'proxyBufferingProfile', 'Buffering profile', site.proxyBufferingProfile, 'Streaming disables request replay and is intended for SSE or immediate response delivery.', [{value: 'bounded', label: 'Bounded buffering'}, {value: 'streaming', label: 'Streaming / SSE'}])}${site.proxyBufferingProfile === 'bounded' ? `${nginxInput('site', site.key, 'proxyBufferSizeKb', 'Initial buffer (KiB)', site.proxyBufferSizeKb, 'First response/header buffer, 4–64 KiB.', 'number')}${nginxInput('site', site.key, 'proxyBufferCount', 'Buffer count', site.proxyBufferCount, 'Four to sixteen buffers per proxied response.', 'number')}${nginxInput('site', site.key, 'proxyBusyBuffersSizeKb', 'Busy buffer budget (KiB)', site.proxyBusyBuffersSizeKb, 'At least two buffers and below the total pool minus one buffer.', 'number')}${nginxInput('site', site.key, 'proxyMaxTempFileSizeMb', 'Temporary-file ceiling (MiB)', site.proxyMaxTempFileSizeMb, 'Zero disables spill; maximum 1024 MiB.', 'number')}` : '<p class="mode-warning">Streaming disables request and response buffering. Verify SSE heartbeats, WebSocket idle behavior, upstream backpressure and retry expectations.</p>'}` : ''}</div></fieldset>` : '';
-  return `<section class="capability-wardrobe" aria-labelledby="${site.key}-wardrobe"><h3 id="${site.key}-wardrobe">Capability Wardrobe</h3><p>Open a capability to add it or change its settings.</p>
+  return `<section class="capability-wardrobe" aria-labelledby="${site.key}-wardrobe"><h3 id="${site.key}-wardrobe">Capability Wardrobe</h3>
     <div class="wardrobe-list">
-      ${wardrobePanel(site, 'routing', 'Path routing & WebSockets', 'Routing', routes)}
-      ${wardrobePanel(site, 'balancing', 'Load balancing', 'Routing', upstream)}
-      ${wardrobePanel(site, 'https', 'HTTPS & redirect', 'HTTPS', `<div class="field-grid">${tls}</div>`)}
-      ${wardrobePanel(site, 'traffic', 'Rate & connection limits', 'Security', traffic)}
-      ${wardrobePanel(site, 'headers', 'Security headers & HSTS', 'Security', security)}
-      ${wardrobePanel(site, 'timeouts', 'Request size & timeouts', 'Performance', timeouts)}
-      ${wardrobePanel(site, 'compression', 'Gzip compression', 'Performance', compression)}
-      ${wardrobePanel(site, 'buffering', 'Proxy buffering', 'Performance', buffering)}
-      ${wardrobePanel(site, 'logging', 'Access & error logging', 'Logging', logging)}
+      ${wardrobeGroup('Routing', [wardrobePanel(site, 'routing', 'Path routing & WebSockets', routes), wardrobePanel(site, 'balancing', 'Load balancing', upstream)])}
+      ${wardrobeGroup('HTTPS', [wardrobePanel(site, 'https', 'TLS certificate & redirect', `<div class="field-grid">${tls}</div>`)])}
+      ${wardrobeGroup('Security', [wardrobePanel(site, 'traffic', 'Rate & connection limits', traffic), wardrobePanel(site, 'headers', 'Security headers & HSTS', security)])}
+      ${wardrobeGroup('Performance', [wardrobePanel(site, 'timeouts', 'Request size & timeouts', timeouts), wardrobePanel(site, 'compression', 'Gzip compression', compression), wardrobePanel(site, 'buffering', 'Proxy buffering', buffering)])}
+      ${wardrobeGroup('Logging', [wardrobePanel(site, 'logging', 'Access & error logging', logging)])}
     </div></section>`;
 }
 
@@ -238,7 +239,8 @@ function nginxSiteMarkup(site: NginxStudioSite, index: number): string {
   const proxyFields = site.workflow === 'reverse-proxy' && !site.useUpstream ? `${nginxInput('site', site.key, 'targetHost', 'Upstream host', site.targetHost, 'The address of the app, as seen by Nginx.')}${nginxInput('site', site.key, 'targetPort', 'Upstream port', site.targetPort, 'TCP port from 1 to 65535.', 'number')}` : '';
   const staticFields = site.workflow === 'static-site' ? `${nginxInput('site', site.key, 'documentRoot', 'Document root', site.documentRoot, 'Absolute directory containing the deployed site.')}${nginxInput('site', site.key, 'indexFile', 'Index file', site.indexFile, 'Safe entry filename relative to the document root.')}${nginxCheckbox('site', site.key, 'spaFallback', 'Single Page Application fallback', site.spaFallback, 'Route missing files to the index entry.')}` : '';
   const tlsFields = `${nginxCheckbox('site', site.key, 'tls', 'Enable HTTPS', site.tls, 'Reference explicit certificate files; Forge does not inspect them.')}${site.tls ? `${nginxInput('site', site.key, 'certificatePath', 'Certificate-chain path', site.certificatePath, 'Absolute PEM path.')}${nginxInput('site', site.key, 'privateKeyPath', 'Private-key path', site.privateKeyPath, 'Distinct protected PEM path.')}${nginxCheckbox('site', site.key, 'redirectHttp', 'Redirect HTTP to HTTPS', site.redirectHttp, 'Create a separate port 80 redirect server.')}` : ''}`;
-  return `<section class="site-card" data-site-key="${escapeHtml(site.key)}" aria-labelledby="${site.key}-title"><header class="site-card-header"><div><span class="item-index">Site ${index + 1}</span><h2 id="${site.key}-title">${escapeHtml(site.domain)}</h2></div>${nginxStudio.sites.length > 1 ? `<button type="button" class="button-danger" data-nginx-action="remove-site" data-site-key="${escapeHtml(site.key)}" aria-label="Remove site ${index + 1}">Remove site</button>` : ''}</header><div id="${site.key}-message" class="site-message" role="alert" hidden></div>
+  const multi = nginxStudio.sites.length > 1;
+  return `<section class="site-card" data-site-key="${escapeHtml(site.key)}" aria-labelledby="${site.key}-title">${multi ? `<header class="site-card-header"><h2 id="${site.key}-title" class="nginx-site-title">${escapeHtml(site.domain || `Site ${index + 1}`)}</h2><button type="button" class="button-danger" data-nginx-action="remove-site" data-site-key="${escapeHtml(site.key)}" aria-label="Remove site ${index + 1}">Remove site</button></header>` : ''}<div id="${site.key}-message" class="site-message" role="alert" hidden></div>
     ${nginxWorkflowMarkup(site)}
     <fieldset><legend>Site details</legend><div class="field-grid">${nginxInput('site', site.key, 'id', 'Site ID', site.id, 'Lowercase name used in messages and shared Nginx settings.')}${nginxInput('site', site.key, 'domain', 'Domain name', site.domain, 'Use a full name, such as app.example.com.')}${proxyFields}${staticFields}</div></fieldset>
     ${nginxWardrobeMarkup(site, tlsFields)}
@@ -247,8 +249,10 @@ function nginxSiteMarkup(site: NginxStudioSite, index: number): string {
 
 function nginxFieldsMarkup(): string {
   const siteCount = nginxStudio.sites.length;
+  const first = nginxStudio.sites[0];
+  const name = siteCount === 1 && first !== undefined ? `<h2 class="nginx-site-title" id="${first.key}-title">${escapeHtml(first.domain || 'Untitled site')}</h2>` : `<h2 class="nginx-site-title">${siteCount} sites</h2>`;
   return `<div class="nginx-studio-toolbar">
-    <div><strong>${siteCount} ${siteCount === 1 ? 'site' : 'sites'}</strong>
+    <div>${name}
     ${nginxStudio.mode === 'advanced' ? `<button type="button" data-nginx-action="add-site"${siteCount >= NGINX_STUDIO_LIMITS.sites ? ' disabled' : ''}>+ Add site</button>` : ''}</div>
     ${nginxSelect('root', 'studio', 'mode', 'Configuration mode', nginxStudio.mode, 'Advanced opens all panels and enables multi-site editing.', [{value: 'basic', label: 'Basic'}, {value: 'advanced', label: 'Advanced'}])}
   </div><div class="site-list">${nginxStudio.sites.map((site, index) => nginxSiteMarkup(site, index)).join('')}</div>`;
@@ -259,10 +263,35 @@ const capabilityLabels: Readonly<Record<string, string>> = {
   'upstream-load-balancing': 'Load balancing', tls: 'HTTPS', logging: 'Logging', 'security-headers': 'Security headers',
   'request-timeouts': 'Request size & timeouts', compression: 'Gzip', 'proxy-buffering': 'Proxy buffering',
 };
+function updateWardrobeRows(): void {
+  nginxStudio.sites.forEach((site, index) => {
+    setText(`${site.key}-title`, site.domain || (nginxStudio.sites.length === 1 ? 'Untitled site' : `Site ${index + 1}`));
+    const proxy = site.workflow === 'reverse-proxy';
+    const routeCount = site.routes.length;
+    const websocket = site.rootWebsocket || site.routes.some(route => route.websocket);
+    const rate = site.requestLimit
+      ? (site.requestRate.trim() === '' ? 'Rate not set' : `${site.requestRate} req/${site.requestUnit === 'second' ? 's' : 'min'}`)
+      : '';
+    const statuses: Readonly<Record<string, string>> = {
+      routing: proxy ? [routeCount > 0 ? `${routeCount} ${routeCount === 1 ? 'path' : 'paths'}` : '', websocket ? 'WebSockets on' : ''].filter(Boolean).join(' · ') : '',
+      balancing: proxy && site.useUpstream ? `${site.backends.length} backends` : '',
+      https: site.tls ? (site.redirectHttp ? 'TLS + redirect' : 'TLS on') : '',
+      traffic: [rate, site.connectionLimit ? `${site.connectionCount || '?'} concurrent/IP` : ''].filter(Boolean).join(' · '),
+      headers: site.securityHeaders ? (site.hstsPreset === 'off' ? 'Headers on' : 'Headers + HSTS') : '',
+      timeouts: site.requestTimeouts ? 'Set' : '',
+      compression: site.compression ? 'On' : '',
+      buffering: proxy && site.proxyBuffering ? (site.proxyBufferingProfile === 'streaming' ? 'Streaming' : 'Bounded') : '',
+      logging: site.logging ? 'Set' : '',
+    };
+    for (const [id, status] of Object.entries(statuses)) setText(`${site.key}-${id}-status`, status);
+  });
+}
+
 function updateNginxReview(): void {
   const review = document.getElementById('nginx-review-sites');
   if (review === null) return;
   const {request} = buildNginxStudioRequest(nginxStudio);
+  updateWardrobeRows();
   review.replaceChildren(...request.sites.map(({capabilities}, index) => {
     const site = nginxStudio.sites[index]!;
     const labels = capabilities.flatMap(({id}) => id === 'traffic-limiting' ? [
@@ -296,7 +325,7 @@ function renderWorkspace(): void {
     <main id="main-content" class="workspace-page${selected === 'nginx' ? ' workspace-nginx' : ''}" tabindex="-1">
       <header class="workspace-heading"><div><h1>${definition.title}</h1><p>${definition.description}</p></div><a class="back-link" href="/" data-route>All generators</a></header>
       <section class="workspace" aria-label="Generator workspace">
-        <div class="panel configuration-panel"><h2 class="panel-label">Configuration</h2>
+        <div class="panel configuration-panel"><h2 class="panel-label${selected === 'nginx' ? ' sr-only' : ''}">Configuration</h2>
           <form id="generator-form" novalidate>${selected === 'nginx' ? nginxFieldsMarkup() : fieldsMarkup(definition, values[selected])}${selected === 'nginx' ? `<section class="nginx-review" aria-labelledby="nginx-review-title"><h2 id="nginx-review-title">Review before export</h2><ul id="nginx-review-sites"></ul>${nginxSelect('root', 'studio', 'profile', 'Output profile', nginxStudio.profile, 'Complete nginx.conf or a site fragment with supporting artifacts.', [{value: 'full-config', label: 'Complete nginx.conf'}, {value: 'site-fragment', label: 'Site fragment'}])}<p id="nginx-review-profile"></p><p>Generate to check for missing or conflicting settings.</p></section><details class="validation-disclosure"><summary>What does Forge validate?</summary>${nginxCompatibilityMarkup()}</details>` : ''}<div id="form-message" class="form-message" role="alert" hidden></div><button class="button button-primary generate-button" type="submit">Generate configuration</button><p class="form-note">Forge runs in your browser and does not deploy these files.</p></form>
         </div>
         <aside class="panel preview-panel" aria-label="Generated file preview"><h2 class="panel-label">${selected === 'nginx' ? 'Generated files <span id="preview-profile" class="preview-profile"></span>' : 'File preview'}</h2><div id="artifact-tabs" class="artifact-tabs" aria-label="Generated artifacts"></div><div class="preview-heading"><div><strong id="filename">No file generated</strong></div><span id="artifact-role" class="role-badge"></span></div><pre id="preview" tabindex="0" aria-label="Configuration preview">${selected === 'nginx' ? '<span id="preview-lines" class="preview-lines" aria-hidden="true" hidden></span>' : ''}<code id="output">Generate a configuration to preview it here.</code></pre><div id="preview-message" class="preview-message" aria-live="polite"></div><div class="preview-actions"><button id="copy" type="button" disabled>Copy</button><button id="download" type="button" disabled>Download</button><button id="download-all" type="button" disabled hidden>ZIP</button><button id="expand" type="button" disabled>Expand</button></div><section class="details" aria-labelledby="prerequisites-title"><h2 id="prerequisites-title">${selected === 'nginx' ? 'Deploy runbook' : 'Before deploying'}</h2><div id="prerequisites"><p>Deployment checks appear after generation.</p></div></section></aside>
