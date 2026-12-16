@@ -251,3 +251,5 @@ dialog pre { height: calc(100% - 83px); padding: 22px; overflow: auto; border: 0
 .preview-profile:not(:empty)::before { content: "· "; }
 .workspace-nginx #prerequisites-title { font-size: 15px; }
 .workspace-nginx .runbook-steps li, .workspace-nginx .runbook-targets { font-size: 12px; }
+.workspace-nginx .preview-panel:has(.artifact-tabs button) .preview-heading { display: none; }
+.workspace-nginx .artifact-tabs button { font: 12px/1.35 ui-monospace, monospace; }
