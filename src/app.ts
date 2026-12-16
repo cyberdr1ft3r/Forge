@@ -34,7 +34,7 @@ interface FieldDefinition {
 }
 interface GeneratorDefinition {
   readonly label: string;
-  readonly eyebrow: string;
+  readonly filename: string;
   readonly title: string;
   readonly description: string;
   readonly fields: readonly FieldDefinition[];
@@ -55,31 +55,31 @@ const defaults: Record<GeneratorId, Record<string, FieldValue>> = {
 
 const definitions: Record<GeneratorId, GeneratorDefinition> = {
   nginx: {
-    label: 'Nginx', eyebrow: 'NGINX / CAPABILITY COMPOSITION', title: 'Nginx configuration',
-    description: 'Compose one or more proxy and static sites from Forge’s typed capability engine, then inspect every required artifact.',
+    label: 'Nginx', filename: 'nginx.conf / site.conf', title: 'Nginx configuration',
+    description: 'Put Nginx in front of an app or serve files from a directory.',
     fields: [],
   },
   compose: {
-    label: 'Docker Compose', eyebrow: 'DOCKER COMPOSE / SERVICE', title: 'Docker Compose service',
-    description: 'Generate a single loopback-bound container service using the existing Forge generator contract.',
+    label: 'Docker Compose', filename: 'compose.yaml', title: 'Docker Compose service',
+    description: 'Run one container with a port bound to 127.0.0.1.',
     fields: [
-      {id: 'service', label: 'Service name', type: 'text', group: 'Service', description: 'Compose service identifier.'},
-      {id: 'image', label: 'Container image', type: 'text', group: 'Service', description: 'Use a pinned tag or digest for deployment.'},
-      {id: 'hostPort', label: 'Host port', type: 'number', group: 'Networking', description: 'Loopback port exposed on the host.'},
-      {id: 'containerPort', label: 'Container port', type: 'number', group: 'Networking', description: 'Port exposed by the container.'},
-      {id: 'restart', label: 'Restart policy', type: 'select', group: 'Runtime', description: 'Docker Compose restart behavior.', options: ['unless-stopped', 'always', 'no', 'on-failure'].map(value => ({value, label: value}))},
+      {id: 'service', label: 'Service name', type: 'text', group: 'Service', description: 'The name used by Docker Compose, such as web.'},
+      {id: 'image', label: 'Container image', type: 'text', group: 'Service', description: 'For a repeatable deploy, use a specific version or digest.'},
+      {id: 'hostPort', label: 'Host port', type: 'number', group: 'Networking', description: 'Only reachable on the host at 127.0.0.1.'},
+      {id: 'containerPort', label: 'Container port', type: 'number', group: 'Networking', description: 'The port the app listens on inside the container.'},
+      {id: 'restart', label: 'Restart policy', type: 'select', group: 'Runtime', description: 'When Docker should restart the container.', options: ['unless-stopped', 'always', 'no', 'on-failure'].map(value => ({value, label: value}))},
     ],
   },
   systemd: {
-    label: 'systemd', eyebrow: 'SYSTEMD / SERVICE UNIT', title: 'systemd service',
-    description: 'Create a hardened Linux service unit using the existing Forge generator contract.',
+    label: 'systemd', filename: '*.service', title: 'systemd service',
+    description: 'Run a program as a Linux service under the account you choose.',
     fields: [
-      {id: 'service', label: 'Service name', type: 'text', group: 'Identity', description: 'Unit base name.'},
-      {id: 'description', label: 'Description', type: 'text', group: 'Identity', description: 'Human-readable service description.'},
-      {id: 'user', label: 'Linux user', type: 'text', group: 'Execution', description: 'Unprivileged account that runs the service.'},
-      {id: 'workdir', label: 'Working directory', type: 'text', group: 'Execution', description: 'Absolute application directory.'},
-      {id: 'executable', label: 'Executable path', type: 'text', group: 'Execution', description: 'Absolute binary path.'},
-      {id: 'arguments', label: 'Arguments', type: 'text', group: 'Execution', description: 'Optional space-separated literal arguments.'},
+      {id: 'service', label: 'Service name', type: 'text', group: 'Identity', description: 'Forge adds the .service suffix.'},
+      {id: 'description', label: 'Description', type: 'text', group: 'Identity', description: 'Shown in systemctl status.'},
+      {id: 'user', label: 'Linux user', type: 'text', group: 'Execution', description: 'Use an existing account with only the permissions the app needs.'},
+      {id: 'workdir', label: 'Working directory', type: 'text', group: 'Execution', description: 'The directory the app starts in, such as /opt/myapp.'},
+      {id: 'executable', label: 'Executable path', type: 'text', group: 'Execution', description: 'Full path to the executable, such as /usr/bin/node.'},
+      {id: 'arguments', label: 'Arguments', type: 'text', group: 'Execution', description: 'Separate arguments with spaces. Shell syntax is not supported.'},
     ],
   },
 };
@@ -102,14 +102,12 @@ function generatorFromPath(pathname: string): GeneratorId | null {
 function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
 }
-function icon(id: GeneratorId): string { return id === 'nginx' ? 'N' : id === 'compose' ? 'D' : 'S'; }
 
 function navMarkup(inWorkspace: boolean): string {
   return `<header class="site-nav">
-    <a class="brand" href="/" data-route><span class="brand-mark" aria-hidden="true">◇</span><span>FORGE</span></a>
-    ${inWorkspace ? `<label class="generator-switch"><span class="sr-only">Active generator</span><select id="generator-switch">${generatorIds.map(id => `<option value="${id}"${id === selected ? ' selected' : ''}>Generators / ${definitions[id].label}</option>`).join('')}</select></label>` : ''}
+    <a class="brand" href="/" data-route>Forge</a>
+    ${inWorkspace ? `<label class="generator-switch"><span class="sr-only">Active generator</span><select id="generator-switch">${generatorIds.map(id => `<option value="${id}"${id === selected ? ' selected' : ''}>${definitions[id].label}</option>`).join('')}</select></label>` : ''}
     <nav aria-label="Primary navigation">
-      ${inWorkspace ? `<a href="/generators/${selected}" data-route>Workspace</a>` : '<a href="#generators">Generators</a>'}
       <a href="${docsUrl}" target="_blank" rel="noreferrer">Docs</a><a href="${githubUrl}" target="_blank" rel="noreferrer">GitHub</a>
     </nav>
   </header>`;
@@ -119,18 +117,18 @@ function renderLanding(): void {
   document.title = 'Forge — Configuration Studio';
   app.innerHTML = `${navMarkup(false)}
     <main id="main-content" class="landing" tabindex="-1">
-      <section class="hero" aria-labelledby="hero-title">
-        <p class="overline">LOCAL-FIRST CONFIGURATION STUDIO</p><h1 id="hero-title">Infrastructure configs,<br><span>composed with intent.</span></h1>
-        <p class="hero-copy">Forge turns guided inputs into deterministic Nginx, Docker Compose, and systemd configuration files. Review every artifact and validate it with the native tool before deployment.</p>
-        <div class="hero-actions"><a class="button button-primary" href="/generators/nginx" data-route>Start generating <span aria-hidden="true">→</span></a><a class="button button-secondary" href="${githubUrl}" target="_blank" rel="noreferrer">View on GitHub</a></div>
-        <p class="local-note"><span aria-hidden="true">●</span> Generation stays in your browser. No credentials, deployment, or telemetry.</p>
-      </section>
-      <section id="generators" class="generator-section" aria-labelledby="generator-title">
-        <div class="section-intro"><p class="overline">SUPPORTED GENERATORS</p><h2 id="generator-title">Choose a configuration workflow</h2><p>Each generator uses strict typed input and keeps native validation status honest.</p></div>
-        <div class="generator-cards">${generatorIds.map(id => `<a class="generator-card" href="/generators/${id}" data-route><span class="card-icon" aria-hidden="true">${icon(id)}</span><span class="card-status">Available</span><h3>${definitions[id].label}</h3><p>${id === 'nginx' ? 'Multi-site proxy, routing, upstreams, logging, limiting, static site, and SPA workflows.' : id === 'compose' ? 'A secure loopback-bound single-service Compose file.' : 'A hardened service unit for a Linux application.'}</p><span class="card-link">Open generator <span aria-hidden="true">→</span></span></a>`).join('')}</div>
-      </section>
-      <section class="cli-callout" aria-labelledby="cli-title"><div><p class="overline">FORGE CLI</p><h2 id="cli-title">Command-line workflow</h2><p>A Forge CLI is planned, but it is not part of the current browser release scope.</p></div><span class="coming-soon">Coming later</span></section>
-    </main><footer class="site-footer"><span>Forge · local-first configuration studio</span><span>Review and natively validate every output before use.</span></footer>`;
+      <header class="landing-heading">
+        <h1>Server config generators</h1>
+        <p>Create Nginx, Docker Compose, and systemd files in your browser. Your settings aren’t sent to a server.</p>
+      </header>
+      <nav class="generator-list" aria-label="Config generators">
+        ${generatorIds.map(id => `<a class="generator-link" href="/generators/${id}" data-route>
+          <span><strong>${definitions[id].label}</strong><span class="generator-description">${definitions[id].description}</span></span>
+          <code>${definitions[id].filename}</code><span class="generator-arrow" aria-hidden="true">→</span>
+        </a>`).join('')}
+      </nav>
+      <p class="landing-note">Forge generates the files. Check them with Nginx, Docker Compose, or systemd before deploying.</p>
+    </main>`;
   bindRoutes();
 }
 
@@ -147,7 +145,7 @@ function fieldMarkup(field: FieldDefinition, fieldValues: Readonly<Record<string
 function fieldsMarkup(definition: GeneratorDefinition, fieldValues: Readonly<Record<string, FieldValue>>): string {
   const visible = definition.fields.filter(field => field.visible === undefined || field.visible(fieldValues));
   const groups = [...new Set(visible.map(field => field.group))];
-  return groups.map((group, index) => `<fieldset><legend><span>${String(index + 1).padStart(2, '0')}</span>${group}</legend><div class="field-grid">${visible.filter(field => field.group === group).map(field => fieldMarkup(field, fieldValues)).join('')}</div></fieldset>`).join('');
+  return groups.map(group => `<fieldset><legend>${group}</legend><div class="field-grid">${visible.filter(field => field.group === group).map(field => fieldMarkup(field, fieldValues)).join('')}</div></fieldset>`).join('');
 }
 
 function nginxControlAttributes(scope: 'root' | 'site' | 'route' | 'backend', key: string, field: string): string {
@@ -237,12 +235,12 @@ function nginxWardrobeMarkup(site: NginxStudioSite, tls: string): string {
 }
 
 function nginxSiteMarkup(site: NginxStudioSite, index: number): string {
-  const proxyFields = site.workflow === 'reverse-proxy' && !site.useUpstream ? `${nginxInput('site', site.key, 'targetHost', 'Upstream host', site.targetHost, 'Literal hostname or IP reachable from Nginx.')}${nginxInput('site', site.key, 'targetPort', 'Upstream port', site.targetPort, 'TCP port from 1 to 65535.', 'number')}` : '';
+  const proxyFields = site.workflow === 'reverse-proxy' && !site.useUpstream ? `${nginxInput('site', site.key, 'targetHost', 'Upstream host', site.targetHost, 'The address of the app, as seen by Nginx.')}${nginxInput('site', site.key, 'targetPort', 'Upstream port', site.targetPort, 'TCP port from 1 to 65535.', 'number')}` : '';
   const staticFields = site.workflow === 'static-site' ? `${nginxInput('site', site.key, 'documentRoot', 'Document root', site.documentRoot, 'Absolute directory containing the deployed site.')}${nginxInput('site', site.key, 'indexFile', 'Index file', site.indexFile, 'Safe entry filename relative to the document root.')}${nginxCheckbox('site', site.key, 'spaFallback', 'Single Page Application fallback', site.spaFallback, 'Route missing files to the index entry.')}` : '';
   const tlsFields = `${nginxCheckbox('site', site.key, 'tls', 'Enable HTTPS', site.tls, 'Reference explicit certificate files; Forge does not inspect them.')}${site.tls ? `${nginxInput('site', site.key, 'certificatePath', 'Certificate-chain path', site.certificatePath, 'Absolute PEM path.')}${nginxInput('site', site.key, 'privateKeyPath', 'Private-key path', site.privateKeyPath, 'Distinct protected PEM path.')}${nginxCheckbox('site', site.key, 'redirectHttp', 'Redirect HTTP to HTTPS', site.redirectHttp, 'Create a separate port 80 redirect server.')}` : ''}`;
   return `<section class="site-card" data-site-key="${escapeHtml(site.key)}" aria-labelledby="${site.key}-title"><header class="site-card-header"><div><span class="item-index">Site ${index + 1}</span><h2 id="${site.key}-title">${escapeHtml(site.domain)}</h2></div>${nginxStudio.sites.length > 1 ? `<button type="button" class="button-danger" data-nginx-action="remove-site" data-site-key="${escapeHtml(site.key)}" aria-label="Remove site ${index + 1}">Remove site</button>` : ''}</header><div id="${site.key}-message" class="site-message" role="alert" hidden></div>
     ${nginxWorkflowMarkup(site)}
-    <fieldset><legend>Site settings</legend><div class="field-grid">${nginxInput('site', site.key, 'id', 'Site ID', site.id, 'Stable lowercase identity for diagnostics and shared resources.')}${nginxInput('site', site.key, 'domain', 'Domain name', site.domain, 'Exact fully qualified server name.')}${proxyFields}${staticFields}</div></fieldset>
+    <fieldset><legend>Site settings</legend><div class="field-grid">${nginxInput('site', site.key, 'id', 'Site ID', site.id, 'Lowercase name used in messages and shared Nginx settings.')}${nginxInput('site', site.key, 'domain', 'Domain name', site.domain, 'Use a full name, such as app.example.com.')}${proxyFields}${staticFields}</div></fieldset>
     ${nginxWardrobeMarkup(site, tlsFields)}
   </section>`;
 }
@@ -296,16 +294,16 @@ function renderWorkspace(): void {
   document.title = `${definition.label} Generator — Forge`;
   app.innerHTML = `${navMarkup(true)}
     <main id="main-content" class="workspace-page" tabindex="-1">
-      <header class="workspace-heading"><div><p class="overline">${definition.eyebrow}</p><h1>${definition.title}</h1><p>${definition.description}</p></div><a class="back-link" href="/" data-route>All generators</a></header>
+      <header class="workspace-heading"><div><h1>${definition.title}</h1><p>${definition.description}</p></div><a class="back-link" href="/" data-route>All generators</a></header>
       <section class="workspace" aria-label="Generator workspace">
-        <div class="panel configuration-panel"><div class="panel-label"><span>01</span> / CONFIGURATION</div>
-          <form id="generator-form" novalidate>${selected === 'nginx' ? nginxFieldsMarkup() : fieldsMarkup(definition, values[selected])}${selected === 'nginx' ? `<section class="nginx-review" aria-labelledby="nginx-review-title"><h2 id="nginx-review-title">Review before export</h2><ul id="nginx-review-sites"></ul>${nginxSelect('root', 'studio', 'profile', 'Output profile', nginxStudio.profile, 'Complete nginx.conf or a site fragment with supporting artifacts.', [{value: 'full-config', label: 'Complete nginx.conf'}, {value: 'site-fragment', label: 'Site fragment'}])}<p id="nginx-review-profile"></p><p>These are your selections, not validation results. Generate to check for missing or conflicting settings.</p></section><details class="validation-disclosure"><summary>What does Forge validate?</summary>${nginxCompatibilityMarkup()}</details>` : ''}<div id="form-message" class="form-message" role="alert" hidden></div><button class="button button-primary generate-button" type="submit">Generate configuration <span aria-hidden="true">→</span></button><p class="form-note">Inputs remain local. Forge does not connect to servers or run deployment commands.</p></form>
+        <div class="panel configuration-panel"><h2 class="panel-label">Settings</h2>
+          <form id="generator-form" novalidate>${selected === 'nginx' ? nginxFieldsMarkup() : fieldsMarkup(definition, values[selected])}${selected === 'nginx' ? `<section class="nginx-review" aria-labelledby="nginx-review-title"><h2 id="nginx-review-title">Review before export</h2><ul id="nginx-review-sites"></ul>${nginxSelect('root', 'studio', 'profile', 'Output profile', nginxStudio.profile, 'Complete nginx.conf or a site fragment with supporting artifacts.', [{value: 'full-config', label: 'Complete nginx.conf'}, {value: 'site-fragment', label: 'Site fragment'}])}<p id="nginx-review-profile"></p><p>Generate to check for missing or conflicting settings.</p></section><details class="validation-disclosure"><summary>What does Forge validate?</summary>${nginxCompatibilityMarkup()}</details>` : ''}<div id="form-message" class="form-message" role="alert" hidden></div><button class="button button-primary generate-button" type="submit">Generate configuration</button><p class="form-note">Forge runs in your browser and does not deploy these files.</p></form>
         </div>
-        <aside class="panel preview-panel" aria-label="Generated file preview"><div class="panel-label"><span>02</span> / FILE PREVIEW</div><div id="artifact-tabs" class="artifact-tabs" aria-label="Generated artifacts"></div><div class="preview-heading"><div><span class="file-icon" aria-hidden="true">▤</span><strong id="filename">No file generated</strong></div><span id="artifact-role" class="role-badge">Waiting</span></div><pre id="preview" tabindex="0" aria-label="Configuration preview"><code id="output">Complete the form and generate a configuration.</code></pre><div id="preview-message" class="preview-message" aria-live="polite"></div><div class="preview-actions"><button id="copy" type="button" disabled>⧉ Copy</button><button id="download" type="button" disabled>↓ Download</button><button id="download-all" type="button" disabled hidden>↓ ZIP</button><button id="expand" type="button" disabled>⛶ Expand</button></div><section class="details" aria-labelledby="prerequisites-title"><h2 id="prerequisites-title">Prerequisites & cautions</h2><div id="prerequisites"><p>Generate a configuration to see target-host prerequisites.</p></div></section></aside>
+        <aside class="panel preview-panel" aria-label="Generated file preview"><h2 class="panel-label">File preview</h2><div id="artifact-tabs" class="artifact-tabs" aria-label="Generated artifacts"></div><div class="preview-heading"><div><strong id="filename">No file generated</strong></div><span id="artifact-role" class="role-badge"></span></div><pre id="preview" tabindex="0" aria-label="Configuration preview"><code id="output">Generate a configuration to preview it here.</code></pre><div id="preview-message" class="preview-message" aria-live="polite"></div><div class="preview-actions"><button id="copy" type="button" disabled>Copy</button><button id="download" type="button" disabled>Download</button><button id="download-all" type="button" disabled hidden>ZIP</button><button id="expand" type="button" disabled>Expand</button></div><section class="details" aria-labelledby="prerequisites-title"><h2 id="prerequisites-title">Before deploying</h2><div id="prerequisites"><p>Deployment checks appear after generation.</p></div></section></aside>
       </section>
     </main>
-    <section class="validation-bar" aria-label="Validation status"><strong><span aria-hidden="true">●</span> LOCAL GENERATION</strong><div id="validation-records"><span>○ Input not run</span><span>○ Static checks not run</span><span>△ Native validator unavailable</span><span>○ Target host not checked</span></div></section>
-    <dialog id="expanded-preview" aria-labelledby="expanded-title"><div class="dialog-head"><div><p class="panel-label">EXPANDED FILE PREVIEW</p><h2 id="expanded-title">Generated configuration</h2></div><button id="close-expanded" type="button" aria-label="Close expanded preview">×</button></div><pre tabindex="0"><code id="expanded-output"></code></pre></dialog>`;
+    <section class="validation-bar" aria-label="Validation status"><strong>Validation</strong><div id="validation-records" aria-live="polite"><span>○ Input not run</span><span>○ Static checks not run</span><span>△ Native validator unavailable</span><span>○ Target host not checked</span></div></section>
+    <dialog id="expanded-preview" aria-labelledby="expanded-title"><div class="dialog-head"><h2 id="expanded-title">Generated configuration</h2><button id="close-expanded" type="button" aria-label="Close expanded preview">×</button></div><pre tabindex="0"><code id="expanded-output"></code></pre></dialog>`;
   bindWorkspace(); bindRoutes();
   if (selected === 'nginx') updateNginxReview();
   if (staleResults[selected]) renderStaleState();
@@ -460,8 +458,8 @@ function updateArtifactSelectionState(): void {
 }
 function renderSelectedArtifact(): void {
   const artifact = selectedArtifact(); if (artifact === undefined || currentResult === null || !currentResult.ok) return;
-  setText('filename', artifact.filename); setText('artifact-role', artifact.role === 'primary' ? 'Primary' : 'Supporting'); setText('output', artifact.content); setText('expanded-output', artifact.content);
-  setText('preview-message', currentResult.artifacts.length > 1 ? `${currentResult.artifacts.length} required artifacts generated. Select a file to inspect it.` : 'Configuration generated locally.'); setActions(true, currentResult.artifacts.length > 1);
+  setText('filename', artifact.filename); setText('artifact-role', currentResult.artifacts.length < 2 ? '' : artifact.role === 'primary' ? 'Primary' : 'Supporting'); setText('output', artifact.content); setText('expanded-output', artifact.content);
+  setText('preview-message', currentResult.artifacts.length > 1 ? `${currentResult.artifacts.length} required artifacts generated. Select a file to inspect it.` : 'File generated.'); setActions(true, currentResult.artifacts.length > 1);
 }
 function renderValidation(validation: ValidationSummary): void {
   const host = document.getElementById('validation-records'); if (host === null) return;
@@ -504,7 +502,7 @@ function clearErrors(): void {
 }
 function renderPrerequisites(items: readonly {readonly description: string; readonly path?: string}[]): void {
   const host = document.getElementById('prerequisites'); if (host === null) return; host.replaceChildren();
-  if (items.length === 0) { const paragraph = document.createElement('p'); paragraph.textContent = 'No artifacts were produced, so prerequisites are unavailable.'; host.append(paragraph); return; }
+  if (items.length === 0) { const paragraph = document.createElement('p'); paragraph.textContent = 'No file to check yet.'; host.append(paragraph); return; }
   const list = document.createElement('ul'); for (const item of items) { const entry = document.createElement('li'); entry.textContent = item.path === undefined ? item.description : `${item.description} (${item.path})`; list.append(entry); } host.append(list);
 }
 function renderIdleValidation(): void {
@@ -518,11 +516,11 @@ function invalidateGeneratedResult(): void {
 function renderStaleState(): void {
   document.getElementById('artifact-tabs')?.replaceChildren();
   setText('filename', 'Regeneration required'); setText('artifact-role', 'Outdated');
-  setText('output', 'Configuration changed — regenerate to update the output.'); setText('expanded-output', '');
-  setText('preview-message', 'Configuration changed — regenerate to update the output.');
+  setText('output', 'Settings changed. Generate again to update the file.'); setText('expanded-output', '');
+  setText('preview-message', '');
   setActions(false, false); renderIdleValidation();
   const host = document.getElementById('prerequisites');
-  if (host !== null) { const paragraph = document.createElement('p'); paragraph.textContent = 'Current inputs have not been generated or checked.'; host.replaceChildren(paragraph); }
+  if (host !== null) { const paragraph = document.createElement('p'); paragraph.textContent = 'Deployment checks appear after generation.'; host.replaceChildren(paragraph); }
 }
 function setActions(enabled: boolean, multiple: boolean): void {
   for (const id of ['copy', 'download', 'expand']) { const button = document.getElementById(id); if (button instanceof HTMLButtonElement) button.disabled = !enabled; }
