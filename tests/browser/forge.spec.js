@@ -366,10 +366,10 @@ test('Capability Wardrobe composes the basic reverse-proxy example and surfaces 
   await expect(page.locator('#output')).toContainText('limit_req ');
   await expect(page.locator('#output')).toContainText('proxy_set_header Upgrade');
   await expect(page.locator('#artifact-tabs button')).toHaveCount(2);
-  await page.getByText('HTTPS & redirect', {exact: true}).click();
+  await page.getByText('TLS certificate & redirect', {exact: true}).click();
   await page.getByLabel('Enable HTTPS').check();
   await page.getByLabel('Certificate-chain path').fill('');
-  await page.getByText('HTTPS & redirect', {exact: true}).click();
+  await page.getByText('TLS certificate & redirect', {exact: true}).click();
   await page.getByRole('button', {name: 'Generate configuration'}).click();
   await expect(page.getByLabel('Certificate-chain path')).toBeVisible();
   await expect(page.getByLabel('Certificate-chain path')).toHaveAttribute('aria-invalid', 'true');
@@ -400,4 +400,24 @@ test('Nginx runbook follows the generated files and clears when settings change'
   expect((await page.locator('#preview-lines').textContent()).split('\n')).toHaveLength(content.trimEnd().split('\n').length);
   await page.getByRole('button', {name: 'Copy', exact:true}).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(content);
+});
+
+test('grouped wardrobe reflects current settings without selecting or generating automatically', async ({page}) => {
+  await page.goto('/generators/nginx');
+  await expect(page.getByRole('heading', {name:'app.example.com'})).toHaveCount(1);
+  await expect(page.locator('.wardrobe-group h4')).toHaveText(['Routing','HTTPS','Security','Performance','Logging']);
+  await expect(page.locator('#site-1-routing-status')).toBeEmpty();
+  await page.getByText('Path routing & WebSockets',{exact:true}).click();
+  await page.getByLabel('Enable WebSocket support').check();
+  await expect(page.locator('#site-1-routing-status')).toHaveText('WebSockets on');
+  await page.getByText('Rate & connection limits',{exact:true}).click();
+  await page.getByLabel('Enable per-IP request limiting').check();
+  await page.getByLabel('Requests per interval').fill('25');
+  await expect(page.locator('#site-1-traffic-status')).toHaveText('25 req/s');
+  await page.getByLabel('Domain name').fill('api.example.com');
+  await expect(page.getByRole('heading',{name:'api.example.com'})).toHaveCount(1);
+  await expect(page.locator('#filename')).toHaveText('No file generated');
+  await page.getByRole('radio',{name:'Static Site'}).check();
+  await expect(page.locator('.wardrobe-group h4')).toHaveText(['HTTPS','Security','Performance','Logging']);
+  await expect(page.locator('#site-1-traffic-status')).toHaveText('25 req/s');
 });
