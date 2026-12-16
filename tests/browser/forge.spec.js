@@ -38,6 +38,7 @@ test('direct routes and persistent switcher preserve generator functionality', a
 
 test('Nginx uses typed composition, field diagnostics, TLS, and honest validation states', async ({page}) => {
   await page.goto('/generators/nginx');
+  await page.getByText('What does Forge validate?', {exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Assumed Nginx compatibility inputs'})).toBeVisible();
   await expect(page.getByText(/assumed Nginx 1\.30\.6 target/)).toBeVisible();
   await expect(page.getByText(/http_gzip, http_headers, http_limit_conn, http_limit_req, http_log, http_map, http_proxy, http_rewrite, http_ssl/)).toBeVisible();
@@ -50,6 +51,8 @@ test('Nginx uses typed composition, field diagnostics, TLS, and honest validatio
   await expect(page.getByText('No artifact was created.')).toBeVisible();
 
   await page.getByLabel('Domain name').fill('secure.example.com');
+  const https = page.locator('details[data-wardrobe-id$="-https"]').first();
+  if (await https.getAttribute('open') === null) await https.locator('summary').click();
   await page.getByLabel('Enable HTTPS').check();
   await page.getByLabel('Certificate-chain path').fill('/etc/nginx/certs/secure.example.com.pem');
   await page.getByLabel('Private-key path').fill('/etc/nginx/private/secure.example.com.key');
@@ -155,7 +158,7 @@ test('edited Nginx, Compose, and systemd inputs invalidate stale output until re
 
 test('static website and SPA fallback invoke the matching capability flow', async ({page}) => {
   await page.goto('/generators/nginx');
-  await page.getByLabel('Workflow').selectOption('static-site');
+  await page.getByRole('radio', {name: 'Static Site'}).check();
   await expect(page.getByLabel('Document root')).toBeVisible();
   await expect(page.getByLabel('Upstream host')).toHaveCount(0);
   await page.getByLabel('Document root').fill('/srv/www/app');
@@ -214,7 +217,7 @@ test('advanced Nginx Studio composes multi-site, routes, upstreams, passive fail
   await expect(page.getByLabel('Site ID').nth(1)).toBeFocused();
   await page.getByLabel('Site ID').nth(1).fill('static-app');
   await page.getByLabel('Domain name').nth(1).fill('static.example.com');
-  await page.getByLabel('Workflow').nth(1).selectOption('static-site');
+  await page.getByRole('radio', {name: 'Static Site'}).nth(1).check();
   await page.getByLabel('Document root').fill('/srv/www/static-app');
   await page.getByLabel('Single Page Application fallback').check();
 
@@ -251,6 +254,8 @@ test('dynamic Nginx collections invalidate stale output and keep security diagno
 test('M1-B security and performance controls map to typed Nginx capabilities', async ({page}) => {
   await page.goto('/generators/nginx');
   await page.getByLabel('Configuration mode').selectOption('advanced');
+  const https = page.locator('details[data-wardrobe-id$="-https"]').first();
+  if (await https.getAttribute('open') === null) await https.locator('summary').click();
   await page.getByLabel('Enable HTTPS').check();
   await page.getByLabel('Enable secure response headers').check();
   await page.getByLabel('Security preset').selectOption('strict');
@@ -346,4 +351,32 @@ test('captures reproducible Forge visual review evidence at fixed viewports', as
   await page.getByRole('button', {name: 'Generate configuration'}).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await captureFullPageEvidence(page, testInfo.outputPath('visual-nginx-mobile.png'));
+});
+
+test('Capability Wardrobe composes the basic reverse-proxy example and surfaces a collapsed TLS error', async ({page}) => {
+  await page.goto('/generators/nginx');
+  await expect(page.getByRole('radio', {name: 'Reverse Proxy'})).toBeChecked();
+  await expect(page.getByLabel('Domain name')).toHaveValue('app.example.com');
+  await expect(page.getByLabel('Upstream port')).toHaveValue('3000');
+  await expect(page.getByLabel('Enable WebSocket support')).toBeHidden();
+  await page.getByText('Path routing & WebSockets', {exact: true}).click();
+  await page.getByLabel('Enable WebSocket support').check();
+  await page.getByText('Rate & connection limits', {exact: true}).click();
+  await page.getByLabel('Enable per-IP request limiting').check();
+  await expect(page.locator('#nginx-review-sites')).toContainText('WebSockets · Rate limit: 10 req/s');
+  await page.getByLabel('Output profile').selectOption('site-fragment');
+  await expect(page.locator('#nginx-review-profile')).toContainText('any required shared files');
+  await page.getByRole('button', {name: 'Generate configuration'}).click();
+  await expect(page.locator('#output')).toContainText('proxy_pass http://127.0.0.1:3000');
+  await expect(page.locator('#output')).toContainText('limit_req ');
+  await expect(page.locator('#output')).toContainText('proxy_set_header Upgrade');
+  await expect(page.locator('#artifact-tabs button')).toHaveCount(2);
+  await page.getByText('HTTPS & redirect', {exact: true}).click();
+  await page.getByLabel('Enable HTTPS').check();
+  await page.getByLabel('Certificate-chain path').fill('');
+  await page.getByText('HTTPS & redirect', {exact: true}).click();
+  await page.getByRole('button', {name: 'Generate configuration'}).click();
+  await expect(page.getByLabel('Certificate-chain path')).toBeVisible();
+  await expect(page.getByLabel('Certificate-chain path')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#filename')).toHaveText('Generation blocked');
 });
