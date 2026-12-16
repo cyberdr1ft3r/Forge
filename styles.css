@@ -295,3 +295,15 @@ dialog pre { height: calc(100% - 83px); padding: 22px; overflow: auto; border: 0
   .wardrobe-group h4 { margin-top: 5px; }
   .workspace-nginx .wardrobe-panel summary { grid-template-columns: 9px minmax(0, 1fr) minmax(0, auto); }
 }
+
+/* Keep generation near the result. The same form is submitted at every width. */
+.preview-panel-header { display: flex; align-items: center; justify-content: space-between; flex: none; min-height: 34px; gap: 10px; }
+#generated-files-title { scroll-margin-top: 12px; }
+.generate-desktop { display: none; }
+.preview-panel-content { min-width: 0; min-height: 0; }
+@media (min-width: 961px) {
+  .generate-mobile { display: none; }
+  .generate-desktop { display: inline-flex; min-height: 34px; padding-inline: 14px; }
+  .preview-panel { position: sticky; top: 12px; max-height: calc(100dvh - 112px); }
+  .preview-panel-content { overflow-y: auto; scrollbar-gutter: stable; padding: 0 4px 4px 0; }
+}
