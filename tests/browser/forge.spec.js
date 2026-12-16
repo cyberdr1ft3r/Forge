@@ -375,3 +375,29 @@ test('Capability Wardrobe composes the basic reverse-proxy example and surfaces 
   await expect(page.getByLabel('Certificate-chain path')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('#filename')).toHaveText('Generation blocked');
 });
+
+test('Nginx runbook follows the generated files and clears when settings change', async ({page, context}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/generators/nginx');
+  await page.getByRole('button', {name: 'Generate configuration'}).click();
+  await expect(page.getByText('Review the full configuration.')).toBeVisible();
+  await expect(page.getByText('Native test and target host not checked')).toBeVisible();
+  expect(await page.locator('#preview').evaluate(pre => pre.scrollHeight <= pre.clientHeight + 1)).toBe(true);
+  await page.getByLabel('Output profile').selectOption('site-fragment');
+  await expect(page.getByText('Review the full configuration.')).toHaveCount(0);
+  await expect(page.locator('#preview-lines')).toBeHidden();
+  await page.getByRole('button', {name: 'Generate configuration'}).click();
+  await expect(page.getByText('Place the site file.')).toBeVisible();
+  await expect(page.getByText('Place the shared file.')).toHaveCount(0);
+  await page.getByText('Path routing & WebSockets', {exact:true}).click();
+  await page.getByLabel('Enable WebSocket support').check();
+  await page.getByRole('button', {name: 'Generate configuration'}).click();
+  await expect(page.getByText('Place the shared file.')).toBeVisible();
+  await expect(page.getByText(/WebSocket enabled/)).toBeVisible();
+  await page.getByRole('button', {name: 'http-shared.conf'}).click();
+  const content = await page.locator('#output').textContent();
+  await expect(page.locator('#preview-lines')).toBeVisible();
+  expect((await page.locator('#preview-lines').textContent()).split('\n')).toHaveLength(content.trimEnd().split('\n').length);
+  await page.getByRole('button', {name: 'Copy', exact:true}).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(content);
+});

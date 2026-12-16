@@ -1,7 +1,7 @@
 import {outcomes} from './generators/index.js';
 import {composeNginxSites} from './nginx-composition/index.js';
 import type {Diagnostic, GenerationOutcome, OutputArtifact, ValidationRecord, ValidationSummary} from './core/types.js';
-import type {NginxCompositionOutcome} from './nginx-composition/types.js';
+import type {NginxCompositionOutcome, NginxCompositionSuccess} from './nginx-composition/types.js';
 import {
   buildNginxStudioRequest,
   createDefaultNginxStudioState,
@@ -240,7 +240,7 @@ function nginxSiteMarkup(site: NginxStudioSite, index: number): string {
   const tlsFields = `${nginxCheckbox('site', site.key, 'tls', 'Enable HTTPS', site.tls, 'Reference explicit certificate files; Forge does not inspect them.')}${site.tls ? `${nginxInput('site', site.key, 'certificatePath', 'Certificate-chain path', site.certificatePath, 'Absolute PEM path.')}${nginxInput('site', site.key, 'privateKeyPath', 'Private-key path', site.privateKeyPath, 'Distinct protected PEM path.')}${nginxCheckbox('site', site.key, 'redirectHttp', 'Redirect HTTP to HTTPS', site.redirectHttp, 'Create a separate port 80 redirect server.')}` : ''}`;
   return `<section class="site-card" data-site-key="${escapeHtml(site.key)}" aria-labelledby="${site.key}-title"><header class="site-card-header"><div><span class="item-index">Site ${index + 1}</span><h2 id="${site.key}-title">${escapeHtml(site.domain)}</h2></div>${nginxStudio.sites.length > 1 ? `<button type="button" class="button-danger" data-nginx-action="remove-site" data-site-key="${escapeHtml(site.key)}" aria-label="Remove site ${index + 1}">Remove site</button>` : ''}</header><div id="${site.key}-message" class="site-message" role="alert" hidden></div>
     ${nginxWorkflowMarkup(site)}
-    <fieldset><legend>Site settings</legend><div class="field-grid">${nginxInput('site', site.key, 'id', 'Site ID', site.id, 'Lowercase name used in messages and shared Nginx settings.')}${nginxInput('site', site.key, 'domain', 'Domain name', site.domain, 'Use a full name, such as app.example.com.')}${proxyFields}${staticFields}</div></fieldset>
+    <fieldset><legend>Site details</legend><div class="field-grid">${nginxInput('site', site.key, 'id', 'Site ID', site.id, 'Lowercase name used in messages and shared Nginx settings.')}${nginxInput('site', site.key, 'domain', 'Domain name', site.domain, 'Use a full name, such as app.example.com.')}${proxyFields}${staticFields}</div></fieldset>
     ${nginxWardrobeMarkup(site, tlsFields)}
   </section>`;
 }
@@ -293,13 +293,13 @@ function renderWorkspace(): void {
   const definition = definitions[selected];
   document.title = `${definition.label} Generator — Forge`;
   app.innerHTML = `${navMarkup(true)}
-    <main id="main-content" class="workspace-page" tabindex="-1">
+    <main id="main-content" class="workspace-page${selected === 'nginx' ? ' workspace-nginx' : ''}" tabindex="-1">
       <header class="workspace-heading"><div><h1>${definition.title}</h1><p>${definition.description}</p></div><a class="back-link" href="/" data-route>All generators</a></header>
       <section class="workspace" aria-label="Generator workspace">
         <div class="panel configuration-panel"><h2 class="panel-label">Settings</h2>
           <form id="generator-form" novalidate>${selected === 'nginx' ? nginxFieldsMarkup() : fieldsMarkup(definition, values[selected])}${selected === 'nginx' ? `<section class="nginx-review" aria-labelledby="nginx-review-title"><h2 id="nginx-review-title">Review before export</h2><ul id="nginx-review-sites"></ul>${nginxSelect('root', 'studio', 'profile', 'Output profile', nginxStudio.profile, 'Complete nginx.conf or a site fragment with supporting artifacts.', [{value: 'full-config', label: 'Complete nginx.conf'}, {value: 'site-fragment', label: 'Site fragment'}])}<p id="nginx-review-profile"></p><p>Generate to check for missing or conflicting settings.</p></section><details class="validation-disclosure"><summary>What does Forge validate?</summary>${nginxCompatibilityMarkup()}</details>` : ''}<div id="form-message" class="form-message" role="alert" hidden></div><button class="button button-primary generate-button" type="submit">Generate configuration</button><p class="form-note">Forge runs in your browser and does not deploy these files.</p></form>
         </div>
-        <aside class="panel preview-panel" aria-label="Generated file preview"><h2 class="panel-label">File preview</h2><div id="artifact-tabs" class="artifact-tabs" aria-label="Generated artifacts"></div><div class="preview-heading"><div><strong id="filename">No file generated</strong></div><span id="artifact-role" class="role-badge"></span></div><pre id="preview" tabindex="0" aria-label="Configuration preview"><code id="output">Generate a configuration to preview it here.</code></pre><div id="preview-message" class="preview-message" aria-live="polite"></div><div class="preview-actions"><button id="copy" type="button" disabled>Copy</button><button id="download" type="button" disabled>Download</button><button id="download-all" type="button" disabled hidden>ZIP</button><button id="expand" type="button" disabled>Expand</button></div><section class="details" aria-labelledby="prerequisites-title"><h2 id="prerequisites-title">Before deploying</h2><div id="prerequisites"><p>Deployment checks appear after generation.</p></div></section></aside>
+        <aside class="panel preview-panel" aria-label="Generated file preview"><h2 class="panel-label">${selected === 'nginx' ? 'Generated files <span id="preview-profile" class="preview-profile"></span>' : 'File preview'}</h2><div id="artifact-tabs" class="artifact-tabs" aria-label="Generated artifacts"></div><div class="preview-heading"><div><strong id="filename">No file generated</strong></div><span id="artifact-role" class="role-badge"></span></div><pre id="preview" tabindex="0" aria-label="Configuration preview">${selected === 'nginx' ? '<span id="preview-lines" class="preview-lines" aria-hidden="true" hidden></span>' : ''}<code id="output">Generate a configuration to preview it here.</code></pre><div id="preview-message" class="preview-message" aria-live="polite"></div><div class="preview-actions"><button id="copy" type="button" disabled>Copy</button><button id="download" type="button" disabled>Download</button><button id="download-all" type="button" disabled hidden>ZIP</button><button id="expand" type="button" disabled>Expand</button></div><section class="details" aria-labelledby="prerequisites-title"><h2 id="prerequisites-title">${selected === 'nginx' ? 'Deploy runbook' : 'Before deploying'}</h2><div id="prerequisites"><p>Deployment checks appear after generation.</p></div></section></aside>
       </section>
     </main>
     <section class="validation-bar" aria-label="Validation status"><strong>Validation</strong><div id="validation-records" aria-live="polite"><span>○ Input not run</span><span>○ Static checks not run</span><span>△ Native validator unavailable</span><span>○ Target host not checked</span></div></section>
@@ -440,11 +440,14 @@ function selectedArtifact(): OutputArtifact | undefined {
 function renderResult(): void {
   if (currentResult === null) return; renderValidation(currentResult.validation);
   if (!currentResult.ok) {
-    showDiagnostics(currentResult.diagnostics); setText('filename', 'Generation blocked'); setText('artifact-role', 'Invalid input'); setText('output', 'Fix the highlighted fields, then generate again.'); setText('preview-message', 'No artifact was created.'); setActions(false, false); document.getElementById('artifact-tabs')?.replaceChildren(); renderPrerequisites([]); return;
+    showDiagnostics(currentResult.diagnostics); setText('preview-profile', ''); setText('filename', 'Generation blocked'); setText('artifact-role', 'Invalid input'); setText('output', 'Fix the highlighted fields, then generate again.'); renderPreviewLines(''); setText('preview-message', 'No artifact was created.'); setActions(false, false); document.getElementById('artifact-tabs')?.replaceChildren(); renderPrerequisites([]); return;
   }
   showDiagnostics([]); renderArtifactTabs(currentResult.artifacts); renderSelectedArtifact();
-  const prerequisites = 'prerequisites' in currentResult ? currentResult.prerequisites : currentResult.deploymentSteps.map((description, index) => ({code: `step-${index}`, description}));
-  renderPrerequisites(prerequisites);
+  if ('prerequisites' in currentResult) {
+    setText('preview-profile', currentResult.artifacts.some(file => file.filename === 'site.conf') ? 'Site fragment' : 'Full config');
+    renderNginxRunbook(currentResult);
+  }
+  else renderPrerequisites(currentResult.deploymentSteps.map((description, index) => ({code: `step-${index}`, description})));
 }
 function renderArtifactTabs(artifacts: readonly OutputArtifact[]): void {
   const host = document.getElementById('artifact-tabs'); if (host === null) return; host.replaceChildren(); if (artifacts.length < 2) return;
@@ -458,7 +461,7 @@ function updateArtifactSelectionState(): void {
 }
 function renderSelectedArtifact(): void {
   const artifact = selectedArtifact(); if (artifact === undefined || currentResult === null || !currentResult.ok) return;
-  setText('filename', artifact.filename); setText('artifact-role', currentResult.artifacts.length < 2 ? '' : artifact.role === 'primary' ? 'Primary' : 'Supporting'); setText('output', artifact.content); setText('expanded-output', artifact.content);
+  setText('filename', artifact.filename); setText('artifact-role', currentResult.artifacts.length < 2 ? '' : artifact.role === 'primary' ? 'Primary' : 'Supporting'); setText('output', artifact.content); setText('expanded-output', artifact.content); renderPreviewLines(artifact.content);
   setText('preview-message', currentResult.artifacts.length > 1 ? `${currentResult.artifacts.length} required artifacts generated. Select a file to inspect it.` : 'File generated.'); setActions(true, currentResult.artifacts.length > 1);
 }
 function renderValidation(validation: ValidationSummary): void {
@@ -500,6 +503,37 @@ function clearErrors(): void {
   } else definitions[selected].fields.forEach(field => clearFieldError(field.id));
   const message = document.getElementById('form-message'); if (message instanceof HTMLElement) { message.hidden = true; message.textContent = ''; }
 }
+function renderPreviewLines(content: string): void {
+  const gutter = document.getElementById('preview-lines');
+  if (gutter === null) return;
+  gutter.hidden = content === '';
+  gutter.textContent = content === '' ? '' : content.replace(/\n$/u, '').split('\n').map((_, i) => i + 1).join('\n');
+  const preview = document.getElementById('preview');
+  if (preview !== null) { preview.scrollTop = 0; preview.scrollLeft = 0; }
+}
+function renderNginxRunbook(result: NginxCompositionSuccess): void {
+  const host = document.getElementById('prerequisites');
+  if (host === null) return;
+  const shared = result.artifacts.some(file => file.filename === 'http-shared.conf');
+  const fragment = result.artifacts.some(file => file.filename === 'site.conf');
+  const workflow = nginxStudio.sites.map(site => {
+    const proxy = site.workflow === 'reverse-proxy';
+    const address = proxy && site.targetHost.includes(':') && !site.targetHost.startsWith('[') ? `[${site.targetHost}]` : site.targetHost;
+    const target = !proxy ? site.documentRoot : site.useUpstream ? `upstream ${site.upstreamId}` : `${address}:${site.targetPort}`;
+    const ws = proxy && (site.rootWebsocket || site.routes.some(route => route.websocket));
+    return `<li><code>${escapeHtml(site.domain)}</code> <span aria-label="points to">→</span> <code>${escapeHtml(target)}</code>${ws ? ' · WebSocket enabled' : ''}</li>`;
+  }).join('');
+  const details = result.prerequisites.filter(item => item.code !== 'composition.artifact.include-http');
+  const checksPassed = result.validation.input.status === 'passed' && result.validation.static.status === 'passed';
+  host.innerHTML = `<ul class="runbook-targets" aria-label="Configured sites">${workflow}</ul>
+    <ol class="runbook-steps">
+      ${shared ? '<li><strong>Place the shared file.</strong><span>Include <code>http-shared.conf</code> once inside <code>http {}</code>, before the site file.</span></li>' : ''}
+      ${fragment ? '<li><strong>Place the site file.</strong><span>Load <code>site.conf</code> using your host’s site include. Don’t replace the main <code>nginx.conf</code> with it.</span></li>' : '<li><strong>Review the full configuration.</strong><span><code>nginx.conf</code> is a complete file. Compare it with the current config and back up that config before replacing anything.</span></li>'}
+      <li><strong>Test on the target.</strong><span>Once the files are in place, run <code>sudo nginx -t</code> on that host. Only reload if it passes, then verify the site or app.</span></li>
+    </ol>
+    ${details.length > 0 ? `<details class="runbook-requirements"><summary>Requirements for this config</summary><ul>${details.map(item => `<li>${escapeHtml(item.path === undefined ? item.description : `${item.description} (${item.path})`)}</li>`).join('')}</ul></details>` : ''}
+    <div class="runbook-validation"><span class="${checksPassed ? 'validation-passed' : ''}">${checksPassed ? '✓ Forge input and static checks passed' : 'Review the Forge validation results'}</span><span class="validation-unavailable">○ Native test and target host not checked</span></div>`;
+}
 function renderPrerequisites(items: readonly {readonly description: string; readonly path?: string}[]): void {
   const host = document.getElementById('prerequisites'); if (host === null) return; host.replaceChildren();
   if (items.length === 0) { const paragraph = document.createElement('p'); paragraph.textContent = 'No file to check yet.'; host.append(paragraph); return; }
@@ -515,8 +549,8 @@ function invalidateGeneratedResult(): void {
 }
 function renderStaleState(): void {
   document.getElementById('artifact-tabs')?.replaceChildren();
-  setText('filename', 'Regeneration required'); setText('artifact-role', 'Outdated');
-  setText('output', 'Settings changed. Generate again to update the file.'); setText('expanded-output', '');
+  setText('preview-profile', ''); setText('filename', 'Regeneration required'); setText('artifact-role', 'Outdated');
+  setText('output', 'Settings changed. Generate again to update the file.'); renderPreviewLines(''); setText('expanded-output', '');
   setText('preview-message', '');
   setActions(false, false); renderIdleValidation();
   const host = document.getElementById('prerequisites');
