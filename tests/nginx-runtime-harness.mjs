@@ -4,20 +4,22 @@ import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import https from 'node:https';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {composeNginxCapabilities} from '../dist/nginx-composition/index.js';
+import {composeNginxSites} from '../dist/nginx-composition/index.js';
 
 const OFFICIAL_IMAGE = /^nginx:(\d+\.\d+\.\d+)(?:@sha256:[a-f0-9]{64})?$/;
 
 function argumentsFrom(argv) {
-  const values = {};
+  const values = {profile: 'full-config'};
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === '--image') values.image = argv[++index];
+    else if (argv[index] === '--profile') values.profile = argv[++index];
     else if (argv[index] === '--report') values.report = argv[++index];
     else throw new Error(`Unsupported argument: ${argv[index]}`);
   }
   const match = typeof values.image === 'string' ? OFFICIAL_IMAGE.exec(values.image) : null;
   if (match === null || typeof values.report !== 'string') throw new Error('Pass --image nginx:<version>[@sha256:<digest>] and --report <path>.');
-  return {image: values.image, version: match[1], report: resolve(values.report)};
+  if (!['full-config', 'site-fragment'].includes(values.profile)) throw new Error('Use --profile full-config or site-fragment.');
+  return {image: values.image, version: match[1], report: resolve(values.report), profile: values.profile};
 }
 
 function run(command, args, timeoutMs = 30_000) {
@@ -38,9 +40,9 @@ function containerUser() {
   return uid === undefined || gid === undefined ? '101:101' : `${uid}:${gid}`;
 }
 
-function httpsRequest(port, {method = 'GET', headers = {}, body} = {}) {
+function httpsRequest(port, {host = 'runtime.example.com', path = '/', method = 'GET', headers = {}, body} = {}) {
   return new Promise((resolveResult, reject) => {
-    const request = https.request({hostname: '127.0.0.1', port, path: '/', method, rejectUnauthorized: false, headers: {host: 'runtime.example.com', ...headers}}, response => {
+    const request = https.request({hostname: '127.0.0.1', port, path, method, rejectUnauthorized: false, headers: {host, ...headers}}, response => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
       response.on('end', () => resolveResult({status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks)}));
@@ -59,25 +61,56 @@ async function main() {
   const network = `${name}-network`;
   const port = 18444;
   const unprivilegedUser = containerUser();
-  const report = {schemaVersion: '1.0', image: options.image, isolation: {dedicatedNetwork: true, readOnlyRoot: true, unprivilegedUser, capabilitiesDropped: true}, assertions: {}};
+  const report = {schemaVersion: '1.0', image: options.image, profile: options.profile, isolation: {dedicatedNetwork: true, readOnlyRoot: true, unprivilegedUser, capabilitiesDropped: true}, assertions: {}};
   try {
     await mkdir(join(root, 'www'));
     await writeFile(join(root, 'www', 'index.html'), 'Forge isolated runtime response '.repeat(128));
     const certificate = await run(process.env.OPENSSL_BINARY || 'openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', join(root, 'key.pem'), '-out', join(root, 'cert.pem'), '-subj', '/CN=runtime.example.com']);
     assert.equal(certificate.exitCode, 0, certificate.stderr);
 
-    const result = composeNginxCapabilities({profile: 'full-config', target: {version: options.version, modules: ['http_gzip', 'http_headers', 'http_proxy', 'http_ssl']}, capabilities: [
-      {id: 'reverse-proxy', input: {domain: 'runtime.example.com', targetHost: '127.0.0.1', targetPort: 8080}},
-      {id: 'tls', input: {certificatePath: '/fixtures/cert.pem', privateKeyPath: '/fixtures/key.pem', redirectHttp: false}},
-      {id: 'security-headers', input: {preset: 'balanced', hsts: 'one-year'}},
-      {id: 'request-timeouts', input: {clientMaxBodySizeMb: 1, clientBodyTimeoutSeconds: 10, clientHeaderTimeoutSeconds: 10, sendTimeoutSeconds: 10, proxy: {connectSeconds: 5, sendSeconds: 10, readSeconds: 10}}},
-      {id: 'compression', input: {types: ['text/plain'], minLengthBytes: 256, level: 3, vary: true}},
-      {id: 'proxy-buffering', input: {profile: 'bounded', bufferSizeKb: 8, bufferCount: 8, busyBuffersSizeKb: 32, maxTempFileSizeMb: 16}},
+    const tls = {id: 'tls', input: {certificatePath: '/fixtures/cert.pem', privateKeyPath: '/fixtures/key.pem', redirectHttp: false}};
+    const target = {version: options.version, modules: ['http_gzip', 'http_headers', 'http_limit_req', 'http_proxy', 'http_ssl']};
+    const result = composeNginxSites({profile: options.profile, target, sites: [
+      {id: 'primary', capabilities: [
+        {id: 'reverse-proxy', input: {domain: 'runtime.example.com', targetHost: '127.0.0.1', targetPort: 8080}},
+        tls,
+        {id: 'security-headers', input: {preset: 'balanced', hsts: 'one-year'}},
+        {id: 'request-timeouts', input: {clientMaxBodySizeMb: 1, clientBodyTimeoutSeconds: 10, clientHeaderTimeoutSeconds: 10, sendTimeoutSeconds: 10, proxy: {connectSeconds: 5, sendSeconds: 10, readSeconds: 10}}},
+        {id: 'compression', input: {types: ['text/plain'], minLengthBytes: 256, level: 3, vary: true}},
+        {id: 'proxy-buffering', input: {profile: 'bounded', bufferSizeKb: 8, bufferCount: 8, busyBuffersSizeKb: 32, maxTempFileSizeMb: 16}},
+      ]},
+      {id: 'routing', capabilities: [
+        {id: 'reverse-proxy', input: {domain: 'routing.example.com', targetHost: '127.0.0.1', targetPort: 8081}},
+        tls,
+        {id: 'routing', input: {routes: [
+          {prefix: '/api/', targetHost: '127.0.0.1', targetPort: 8082, forwarding: 'preserve-prefix'},
+          {prefix: '/admin/', targetHost: '127.0.0.1', targetPort: 8083, forwarding: 'strip-prefix'},
+        ]}},
+      ]},
+      {id: 'limited', capabilities: [
+        {id: 'reverse-proxy', input: {domain: 'limited.example.com', targetHost: '127.0.0.1', targetPort: 8081}},
+        tls,
+        {id: 'traffic-limiting', input: {policyId: 'runtime', requestLimit: {rate: 1, unit: 'minute', zoneSizeMb: 1, statusCode: 429}}},
+      ]},
     ]});
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const generated = result.artifacts[0].content;
-    await writeFile(join(root, 'nginx.conf'), generated.replace('http {', 'http {\n    include /fixtures/runtime-upstream.conf;'));
-    await writeFile(join(root, 'runtime-upstream.conf'), 'server { listen 8080; location / { root /fixtures/www; default_type text/plain; } }\n');
+    if (options.profile === 'full-config') {
+      assert.match(generated, /http \{/);
+      await writeFile(join(root, 'nginx.conf'), generated.replace('http {', 'http {\n    include /fixtures/runtime-upstream.conf;'));
+    } else {
+      assert.deepEqual(result.artifacts.map(item => item.filename), ['site.conf', 'http-shared.conf']);
+      for (const artifact of result.artifacts) await writeFile(join(root, artifact.filename), artifact.content);
+      await writeFile(join(root, 'nginx.conf'), 'events {}\nhttp {\n    include /fixtures/runtime-upstream.conf;\n    include /fixtures/http-shared.conf;\n    include /fixtures/site.conf;\n}\n');
+    }
+    // Fixture-only origins listen on loopback inside the isolated Nginx container.
+    await writeFile(join(root, 'runtime-upstream.conf'), [
+      'server { listen 127.0.0.1:8080; location / { root /fixtures/www; default_type text/plain; } }',
+      'server { listen 127.0.0.1:8081; location / { return 200 "fallback:$request_uri"; } }',
+      'server { listen 127.0.0.1:8082; location / { return 200 "api:$request_uri"; } }',
+      'server { listen 127.0.0.1:8083; location / { return 200 "admin:$request_uri"; } }',
+      '',
+    ].join('\n'));
 
     const networkResult = await run('docker', ['network', 'create', network]);
     assert.equal(networkResult.exitCode, 0, networkResult.stderr);
@@ -102,6 +135,33 @@ async function main() {
     assert.equal(oversized.status, 413);
     report.assertions = {proxyResponse: 'passed', gzip: 'passed', vary: 'passed', securityHeaders: 'passed', hstsOverHttps: 'passed', requestBodyBound: 'passed', boundedProxyBufferingConfig: generated.includes('proxy_max_temp_file_size 16m;') ? 'passed' : 'failed'};
     assert.equal(report.assertions.boundedProxyBufferingConfig, 'passed');
+    const routeCases = [
+      ['/api/v1/check?format=json', 'api:/api/v1/check?format=json', 'routePreservesPrefixAndQuery'],
+      ['/admin/users?active=1', 'admin:/users?active=1', 'routeStripsPrefixAndKeepsQuery'],
+      ['/apiary/check', 'fallback:/apiary/check', 'routeDoesNotMatchSimilarPrefix'],
+    ];
+    for (const [path, expectedBody, assertion] of routeCases) {
+      const routed = await httpsRequest(port, {host: 'routing.example.com', path});
+      assert.equal(routed.status, 200, path);
+      assert.equal(routed.body.toString('utf8'), expectedBody, path);
+      report.assertions[assertion] = 'passed';
+    }
+
+    // One normal request consumes the allowance; the next is rejected without a load test.
+    const limited = {host: 'limited.example.com', path: '/probe'};
+    const allowed = await httpsRequest(port, limited);
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.body.toString('utf8'), 'fallback:/probe');
+    report.assertions.requestLimitAllowsFirstRequest = 'passed';
+    const rejected = await httpsRequest(port, limited);
+    assert.equal(rejected.status, 429);
+    assert.doesNotMatch(rejected.body.toString('utf8'), /fallback:/);
+    report.assertions.requestLimitReturnsConfigured429 = 'passed';
+    const independent = await httpsRequest(port, {host: 'routing.example.com', path: '/probe'});
+    assert.equal(independent.status, 200);
+    assert.equal(independent.body.toString('utf8'), 'fallback:/probe');
+    report.assertions.requestLimitDoesNotAffectUnconfiguredSite = 'passed';
+
     console.log(`Isolated Nginx runtime validation passed on ${options.image}.`);
   } finally {
     await run('docker', ['rm', '-f', name]).catch(() => undefined);
