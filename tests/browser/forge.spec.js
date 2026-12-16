@@ -421,3 +421,41 @@ test('grouped wardrobe reflects current settings without selecting or generating
   await expect(page.locator('.wardrobe-group h4')).toHaveText(['HTTPS','Security','Performance','Logging']);
   await expect(page.locator('#site-1-traffic-status')).toHaveText('25 req/s');
 });
+
+test('Generate stays beside desktop files even when editing below the fold', async ({page}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Desktop uses a sticky preview.');
+  await page.setViewportSize({width:1360,height:820});
+  await page.goto('/generators/nginx');
+  await page.getByLabel('Configuration mode').selectOption('advanced');
+  await page.getByLabel('Output profile').scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => window.scrollY);
+  expect(y).toBeGreaterThan(800);
+  const generate = page.getByRole('button',{name:'Generate configuration',exact:true});
+  await expect(generate).toHaveCount(1);
+  await expect(generate).toBeInViewport();
+  await generate.click();
+  await expect(page.locator('#output')).toContainText('proxy_pass');
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - y)).toBeLessThan(8);
+  await page.evaluate(() => window.scrollTo({top:document.documentElement.scrollHeight, behavior:'instant'}));
+  const button = await generate.boundingBox();
+  expect(button.y).toBeGreaterThanOrEqual(0);
+  expect(button.y + button.height).toBeLessThanOrEqual(820);
+});
+
+test('mobile Generate jumps to files only after success and focuses errors otherwise', async ({page}, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chromium', 'Stacked mobile layout.');
+  await page.goto('/generators/nginx');
+  const generate = page.getByRole('button',{name:'Generate configuration',exact:true});
+  const title = page.getByRole('heading',{name:/Generated files/});
+  await page.getByLabel('Domain name').fill('bad;include');
+  await generate.click();
+  await expect(page.getByLabel('Domain name')).toBeFocused();
+  await expect(page.getByLabel('Domain name')).toBeInViewport();
+  await expect(title).not.toBeFocused();
+  await page.getByLabel('Domain name').fill('app.example.com');
+  await generate.click();
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport();
+  await expect(page.locator('#output')).toContainText('proxy_pass http://127.0.0.1:3000');
+  await expect(page.getByRole('button',{name:'Copy',exact:true})).toBeEnabled();
+});
