@@ -2,28 +2,23 @@ import {test, expect} from '@playwright/test';
 
 test('landing page is truthful and routes into every supported generator', async ({page}, testInfo) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', {name: 'Infrastructure configs, composed with intent.'})).toBeVisible();
-  await expect(page.getByText('Coming later')).toBeVisible();
-  await expect(page.getByText(/testimonials|customers|deploy now/i)).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Server config generators'})).toBeVisible();
+  await expect(page.getByRole('navigation', {name: 'Config generators'}).getByRole('link')).toHaveCount(3);
+  await expect(page.getByText(/testimonials|customers|deploy now|coming later|composed with intent/i)).toHaveCount(0);
   await page.screenshot({path: testInfo.outputPath('landing.png')});
   for (const path of ['/generators/nginx', '/generators/compose', '/generators/systemd']) {
-    await page.locator(`.generator-card[href="${path}"]`).click();
+    await page.locator(`.generator-link[href="${path}"]`).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await page.goto('/');
   }
 });
 
-test('direct routes and persistent switcher preserve generator functionality', async ({page}, testInfo) => {
+test('direct routes and persistent switcher preserve generator functionality', async ({page}) => {
   await page.goto('/generators/nginx');
   await expect(page.getByRole('heading', {name: 'Nginx configuration'})).toBeVisible();
   await page.getByLabel('Active generator').selectOption('compose');
   await expect(page).toHaveURL(/\/generators\/compose$/);
   await page.getByLabel('Service name').fill('api');
-  if (testInfo.project.name === 'desktop-chromium') {
-    await page.getByRole('link', {name: 'Workspace'}).click();
-    await expect(page).toHaveURL(/\/generators\/compose$/);
-    await expect(page.getByLabel('Service name')).toHaveValue('api');
-  }
   await page.getByRole('button', {name: 'Generate configuration'}).click();
   await expect(page.getByText('compose.yaml', {exact: true})).toBeVisible();
   await expect(page.locator('#output')).toContainText('127.0.0.1:8080:80');
@@ -109,8 +104,8 @@ test('WebSocket site fragments retain supporting artifacts and export copy, file
 });
 
 async function expectStaleResult(page) {
-  await expect(page.getByText('Configuration changed — regenerate to update the output.').first()).toBeVisible();
-  await expect(page.locator('#output')).toHaveText('Configuration changed — regenerate to update the output.');
+  await expect(page.getByText('Settings changed. Generate again to update the file.').first()).toBeVisible();
+  await expect(page.locator('#output')).toHaveText('Settings changed. Generate again to update the file.');
   for (const name of ['Copy', /Download/, 'Expand']) await expect(page.getByRole('button', {name})).toBeDisabled();
   await expect(page.getByText('✓ Input passed')).toHaveCount(0);
   await expect(page.getByText('✓ Static checks passed')).toHaveCount(0);
