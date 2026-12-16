@@ -88,6 +88,7 @@ let selected: GeneratorId = 'nginx';
 const values: Record<GeneratorId, Record<string, FieldValue>> = structuredClone(defaults);
 const nginxStudio = createDefaultNginxStudioState();
 let nginxCollectionSequence = 10;
+const wardrobeOpen = new Map<string, boolean>();
 let nginxDiagnosticTargets: ReadonlyMap<string, string> = new Map();
 const staleResults: Record<GeneratorId, boolean> = {nginx: false, compose: false, systemd: false};
 let currentResult: UiResult | null = null;
@@ -191,7 +192,22 @@ function nginxBackendMarkup(site: NginxStudioSite, backend: NginxStudioBackend, 
   </div></article>`;
 }
 
-function nginxAdvancedSiteMarkup(site: NginxStudioSite): string {
+function wardrobePanel(site: NginxStudioSite, id: string, title: string, summary: string, controls: string): string {
+  if (controls === '') return '';
+  const key = `${site.key}-${id}`;
+  const open = wardrobeOpen.get(key) ?? (nginxStudio.mode === 'advanced');
+  return `<details class="wardrobe-panel" data-wardrobe-id="${key}"${open ? ' open' : ''}><summary><strong>${title}</strong><small>${summary}</small></summary><div class="wardrobe-controls">${controls}</div></details>`;
+}
+
+function nginxWorkflowMarkup(site: NginxStudioSite): string {
+  const id = nginxControlId(site.key, 'workflow');
+  return `<fieldset class="workflow-picker" id="${id}" tabindex="-1" data-field-wrap="${id}"><legend>Start with</legend><div class="workflow-options">${([
+    ['reverse-proxy', 'Reverse Proxy', 'Send requests to a running app.'],
+    ['static-site', 'Static Site', 'Serve files from a directory.'],
+  ] as const).map(([value, label, description]) => `<label class="workflow-option"><input type="radio" name="workflow-${site.key}" id="${id}-${value}" value="${value}" ${nginxControlAttributes('site', site.key, 'workflow')}${site.workflow === value ? ' checked' : ''} aria-describedby="${id}-error"><span><strong>${label}</strong><small>${description}</small></span></label>`).join('')}</div><p class="field-error" id="${id}-error"></p></fieldset>`;
+}
+
+function nginxWardrobeMarkup(site: NginxStudioSite, tls: string): string {
   const upstream = site.workflow === 'reverse-proxy' ? `<fieldset><legend>Upstream group</legend><div class="field-grid">
     ${nginxCheckbox('site', site.key, 'useUpstream', 'Use a load-balanced upstream group', site.useUpstream, 'Point the root proxy at two to sixteen typed backends.')}
     ${site.useUpstream ? `${nginxInput('site', site.key, 'upstreamId', 'Upstream ID', site.upstreamId, 'Stable lowercase identity for the group.')}${nginxSelect('site', site.key, 'upstreamStrategy', 'Balancing strategy', site.upstreamStrategy, 'Weighted round-robin or least-connections.', [{value: 'round-robin', label: 'Weighted round-robin'}, {value: 'least-connections', label: 'Least connections'}])}` : ''}
@@ -206,27 +222,64 @@ function nginxAdvancedSiteMarkup(site: NginxStudioSite): string {
   const timeouts = `<fieldset><legend>Request size & timeouts</legend><div class="field-grid">${nginxCheckbox('site', site.key, 'requestTimeouts', 'Configure bounded request handling', site.requestTimeouts, 'Set explicit request-size and inactivity limits; proxy sites also receive upstream timeouts.')}${site.requestTimeouts ? `${nginxInput('site', site.key, 'clientMaxBodySizeMb', 'Maximum request body (MiB)', site.clientMaxBodySizeMb, 'Bounded from 1 to 1024 MiB.', 'number')}${nginxInput('site', site.key, 'clientBodyTimeoutSeconds', 'Client body timeout (seconds)', site.clientBodyTimeoutSeconds, 'Between successive body reads, 1–300.', 'number')}${nginxInput('site', site.key, 'clientHeaderTimeoutSeconds', 'Client header timeout (seconds)', site.clientHeaderTimeoutSeconds, 'Complete request-header timeout, 1–300.', 'number')}${nginxInput('site', site.key, 'sendTimeoutSeconds', 'Client send timeout (seconds)', site.sendTimeoutSeconds, 'Between response writes, 1–3600.', 'number')}${site.workflow === 'reverse-proxy' ? `${nginxInput('site', site.key, 'proxyConnectTimeoutSeconds', 'Proxy connect timeout (seconds)', site.proxyConnectTimeoutSeconds, 'Connection establishment, 1–75.', 'number')}${nginxInput('site', site.key, 'proxySendTimeoutSeconds', 'Proxy send timeout (seconds)', site.proxySendTimeoutSeconds, 'Between upstream request writes, 1–3600.', 'number')}${nginxInput('site', site.key, 'proxyReadTimeoutSeconds', 'Proxy read timeout (seconds)', site.proxyReadTimeoutSeconds, 'Between upstream response reads; account for SSE/WebSocket heartbeats.', 'number')}` : ''}` : ''}</div></fieldset>`;
   const compression = `<fieldset><legend>Compression</legend><div class="field-grid">${nginxCheckbox('site', site.key, 'compression', 'Enable gzip compression', site.compression, 'Use a closed MIME allowlist and bounded compression settings.')}${site.compression ? `${nginxSelect('site', site.key, 'compressionPreset', 'MIME preset', site.compressionPreset, 'text/html is always handled by Nginx when gzip is enabled.', [{value: 'web', label: 'Web assets'}, {value: 'api', label: 'API text'}, {value: 'broad', label: 'Broad text assets'}])}${nginxInput('site', site.key, 'compressionMinLengthBytes', 'Minimum length (bytes)', site.compressionMinLengthBytes, 'Responses below 256–65536 bytes are not compressed.', 'number')}${nginxInput('site', site.key, 'compressionLevel', 'Compression level', site.compressionLevel, 'CPU/bandwidth tradeoff from 1 to 9.', 'number')}${nginxCheckbox('site', site.key, 'compressionVary', 'Emit Vary: Accept-Encoding', site.compressionVary, 'Preserve cache correctness across compressed and uncompressed variants.')}<p class="mode-warning">Compression can expose secrets when a response mixes confidential data with attacker-controlled input. Exclude sensitive responses upstream.</p>` : ''}</div></fieldset>`;
   const buffering = site.workflow === 'reverse-proxy' ? `<fieldset><legend>Proxy buffering</legend><div class="field-grid">${nginxCheckbox('site', site.key, 'proxyBuffering', 'Configure proxy buffering', site.proxyBuffering, 'Choose bounded buffering or streaming behavior for every proxy route on this site.')}${site.proxyBuffering ? `${nginxSelect('site', site.key, 'proxyBufferingProfile', 'Buffering profile', site.proxyBufferingProfile, 'Streaming disables request replay and is intended for SSE or immediate response delivery.', [{value: 'bounded', label: 'Bounded buffering'}, {value: 'streaming', label: 'Streaming / SSE'}])}${site.proxyBufferingProfile === 'bounded' ? `${nginxInput('site', site.key, 'proxyBufferSizeKb', 'Initial buffer (KiB)', site.proxyBufferSizeKb, 'First response/header buffer, 4–64 KiB.', 'number')}${nginxInput('site', site.key, 'proxyBufferCount', 'Buffer count', site.proxyBufferCount, 'Four to sixteen buffers per proxied response.', 'number')}${nginxInput('site', site.key, 'proxyBusyBuffersSizeKb', 'Busy buffer budget (KiB)', site.proxyBusyBuffersSizeKb, 'At least two buffers and below the total pool minus one buffer.', 'number')}${nginxInput('site', site.key, 'proxyMaxTempFileSizeMb', 'Temporary-file ceiling (MiB)', site.proxyMaxTempFileSizeMb, 'Zero disables spill; maximum 1024 MiB.', 'number')}` : '<p class="mode-warning">Streaming disables request and response buffering. Verify SSE heartbeats, WebSocket idle behavior, upstream backpressure and retry expectations.</p>'}` : ''}</div></fieldset>` : '';
-  return `${upstream}${routes}${logging}${traffic}${security}${timeouts}${compression}${buffering}`;
+  return `<section class="capability-wardrobe" aria-labelledby="${site.key}-wardrobe"><h3 id="${site.key}-wardrobe">Capability Wardrobe</h3><p>Open a capability to add it or change its settings.</p>
+    <div class="wardrobe-list">
+      ${wardrobePanel(site, 'routing', 'Path routing & WebSockets', 'Routing', routes)}
+      ${wardrobePanel(site, 'balancing', 'Load balancing', 'Routing', upstream)}
+      ${wardrobePanel(site, 'https', 'HTTPS & redirect', 'HTTPS', `<div class="field-grid">${tls}</div>`)}
+      ${wardrobePanel(site, 'traffic', 'Rate & connection limits', 'Security', traffic)}
+      ${wardrobePanel(site, 'headers', 'Security headers & HSTS', 'Security', security)}
+      ${wardrobePanel(site, 'timeouts', 'Request size & timeouts', 'Performance', timeouts)}
+      ${wardrobePanel(site, 'compression', 'Gzip compression', 'Performance', compression)}
+      ${wardrobePanel(site, 'buffering', 'Proxy buffering', 'Performance', buffering)}
+      ${wardrobePanel(site, 'logging', 'Access & error logging', 'Logging', logging)}
+    </div></section>`;
 }
 
 function nginxSiteMarkup(site: NginxStudioSite, index: number): string {
   const proxyFields = site.workflow === 'reverse-proxy' && !site.useUpstream ? `${nginxInput('site', site.key, 'targetHost', 'Upstream host', site.targetHost, 'Literal hostname or IP reachable from Nginx.')}${nginxInput('site', site.key, 'targetPort', 'Upstream port', site.targetPort, 'TCP port from 1 to 65535.', 'number')}` : '';
   const staticFields = site.workflow === 'static-site' ? `${nginxInput('site', site.key, 'documentRoot', 'Document root', site.documentRoot, 'Absolute directory containing the deployed site.')}${nginxInput('site', site.key, 'indexFile', 'Index file', site.indexFile, 'Safe entry filename relative to the document root.')}${nginxCheckbox('site', site.key, 'spaFallback', 'Single Page Application fallback', site.spaFallback, 'Route missing files to the index entry.')}` : '';
   const tlsFields = `${nginxCheckbox('site', site.key, 'tls', 'Enable HTTPS', site.tls, 'Reference explicit certificate files; Forge does not inspect them.')}${site.tls ? `${nginxInput('site', site.key, 'certificatePath', 'Certificate-chain path', site.certificatePath, 'Absolute PEM path.')}${nginxInput('site', site.key, 'privateKeyPath', 'Private-key path', site.privateKeyPath, 'Distinct protected PEM path.')}${nginxCheckbox('site', site.key, 'redirectHttp', 'Redirect HTTP to HTTPS', site.redirectHttp, 'Create a separate port 80 redirect server.')}` : ''}`;
-  return `<section class="site-card" data-site-key="${escapeHtml(site.key)}" aria-labelledby="${site.key}-title"><header class="site-card-header"><div><span class="item-index">Site ${index + 1}</span><h2 id="${site.key}-title">${escapeHtml(site.domain)}</h2></div><button type="button" class="button-danger" data-nginx-action="remove-site" data-site-key="${escapeHtml(site.key)}"${nginxStudio.sites.length === 1 ? ' disabled' : ''} aria-label="Remove site ${index + 1}">Remove site</button></header><div id="${site.key}-message" class="site-message" role="alert" hidden></div>
-    <fieldset><legend>Site identity</legend><div class="field-grid">${nginxInput('site', site.key, 'id', 'Site ID', site.id, 'Stable lowercase identity for diagnostics and shared resources.')}${nginxSelect('site', site.key, 'workflow', 'Workflow', site.workflow, 'Choose a reverse proxy or filesystem-backed site.', [{value: 'reverse-proxy', label: 'Reverse proxy'}, {value: 'static-site', label: 'Static website'}])}${nginxInput('site', site.key, 'domain', 'Domain name', site.domain, 'Exact fully qualified server name.')}${proxyFields}${staticFields}</div></fieldset>
-    <fieldset><legend>TLS & protocol</legend><div class="field-grid">${tlsFields}</div></fieldset>
-    ${nginxStudio.mode === 'advanced' ? nginxAdvancedSiteMarkup(site) : ''}
+  return `<section class="site-card" data-site-key="${escapeHtml(site.key)}" aria-labelledby="${site.key}-title"><header class="site-card-header"><div><span class="item-index">Site ${index + 1}</span><h2 id="${site.key}-title">${escapeHtml(site.domain)}</h2></div>${nginxStudio.sites.length > 1 ? `<button type="button" class="button-danger" data-nginx-action="remove-site" data-site-key="${escapeHtml(site.key)}" aria-label="Remove site ${index + 1}">Remove site</button>` : ''}</header><div id="${site.key}-message" class="site-message" role="alert" hidden></div>
+    ${nginxWorkflowMarkup(site)}
+    <fieldset><legend>Site settings</legend><div class="field-grid">${nginxInput('site', site.key, 'id', 'Site ID', site.id, 'Stable lowercase identity for diagnostics and shared resources.')}${nginxInput('site', site.key, 'domain', 'Domain name', site.domain, 'Exact fully qualified server name.')}${proxyFields}${staticFields}</div></fieldset>
+    ${nginxWardrobeMarkup(site, tlsFields)}
   </section>`;
 }
 
 function nginxFieldsMarkup(): string {
-  const advancedSummary = nginxStudio.mode === 'basic' && nginxStudio.sites.some(site => site.routes.length > 0 || site.useUpstream || site.logging || site.requestLimit || site.connectionLimit || site.securityHeaders || site.requestTimeouts || site.compression || site.proxyBuffering)
-    ? '<p class="mode-warning">Advanced settings remain active in generation. Switch to Advanced to review or edit them.</p>' : '';
-  return `<fieldset><legend><span>01</span>Studio mode</legend><div class="field-grid">
-    ${nginxSelect('root', 'studio', 'mode', 'Configuration mode', nginxStudio.mode, 'Basic covers common site ownership and TLS. Advanced exposes collections and operational controls.', [{value: 'basic', label: 'Basic'}, {value: 'advanced', label: 'Advanced'}])}
-    ${nginxSelect('root', 'studio', 'profile', 'Output profile', nginxStudio.profile, 'Complete nginx.conf or a site fragment with supporting artifacts.', [{value: 'full-config', label: 'Complete nginx.conf'}, {value: 'site-fragment', label: 'Site fragment'}])}
-  </div>${advancedSummary}</fieldset><div class="collection-toolbar site-toolbar"><div><strong>Configured sites</strong><span>${nginxStudio.sites.length} of ${NGINX_STUDIO_LIMITS.sites}</span></div>${nginxStudio.mode === 'advanced' ? `<button type="button" data-nginx-action="add-site"${nginxStudio.sites.length >= NGINX_STUDIO_LIMITS.sites ? ' disabled' : ''}>+ Add site</button>` : '<span class="mode-badge">Advanced mode enables multi-site editing</span>'}</div><div class="site-list">${nginxStudio.sites.map((site, index) => nginxSiteMarkup(site, index)).join('')}</div>`;
+  const siteCount = nginxStudio.sites.length;
+  return `<div class="nginx-studio-toolbar">
+    <div><strong>${siteCount} ${siteCount === 1 ? 'site' : 'sites'}</strong>
+    ${nginxStudio.mode === 'advanced' ? `<button type="button" data-nginx-action="add-site"${siteCount >= NGINX_STUDIO_LIMITS.sites ? ' disabled' : ''}>+ Add site</button>` : ''}</div>
+    ${nginxSelect('root', 'studio', 'mode', 'Configuration mode', nginxStudio.mode, 'Advanced opens all panels and enables multi-site editing.', [{value: 'basic', label: 'Basic'}, {value: 'advanced', label: 'Advanced'}])}
+  </div><div class="site-list">${nginxStudio.sites.map((site, index) => nginxSiteMarkup(site, index)).join('')}</div>`;
+}
+
+const capabilityLabels: Readonly<Record<string, string>> = {
+  'reverse-proxy': 'Reverse proxy', 'static-site': 'Static site', routing: 'Path routing', websocket: 'WebSockets',
+  'upstream-load-balancing': 'Load balancing', tls: 'HTTPS', logging: 'Logging', 'security-headers': 'Security headers',
+  'request-timeouts': 'Request size & timeouts', compression: 'Gzip', 'proxy-buffering': 'Proxy buffering',
+};
+function updateNginxReview(): void {
+  const review = document.getElementById('nginx-review-sites');
+  if (review === null) return;
+  const {request} = buildNginxStudioRequest(nginxStudio);
+  review.replaceChildren(...request.sites.map(({capabilities}, index) => {
+    const site = nginxStudio.sites[index]!;
+    const labels = capabilities.flatMap(({id}) => id === 'traffic-limiting' ? [
+      ...(site.requestLimit ? [`Rate limit: ${site.requestRate || 'not set'} req/${site.requestUnit === 'second' ? 's' : 'min'}`] : []),
+      ...(site.connectionLimit ? ['Connection limit'] : []),
+    ] : [capabilityLabels[id] ?? id]);
+    if (site.workflow === 'static-site' && site.spaFallback) labels.push('SPA fallback');
+    if (site.tls && site.redirectHttp) labels.push('HTTP redirect');
+    const row = document.createElement('li');
+    const domain = document.createElement('strong');
+    domain.textContent = site.domain || `Site ${index + 1}`;
+    row.append(domain, document.createTextNode(labels.join(' · ')));
+    return row;
+  }));
+  setText('nginx-review-profile', request.profile === 'full-config' ? 'Includes the top-level Nginx configuration.' : 'The preview lists any required shared files.');
 }
 
 function nginxCompatibilityMarkup(): string {
@@ -246,7 +299,7 @@ function renderWorkspace(): void {
       <header class="workspace-heading"><div><p class="overline">${definition.eyebrow}</p><h1>${definition.title}</h1><p>${definition.description}</p></div><a class="back-link" href="/" data-route>All generators</a></header>
       <section class="workspace" aria-label="Generator workspace">
         <div class="panel configuration-panel"><div class="panel-label"><span>01</span> / CONFIGURATION</div>
-          <form id="generator-form" novalidate>${selected === 'nginx' ? nginxFieldsMarkup() : fieldsMarkup(definition, values[selected])}${selected === 'nginx' ? nginxCompatibilityMarkup() : ''}<div id="form-message" class="form-message" role="alert" hidden></div><button class="button button-primary generate-button" type="submit">Generate configuration <span aria-hidden="true">→</span></button><p class="form-note">Inputs remain local. Forge does not connect to servers or run deployment commands.</p></form>
+          <form id="generator-form" novalidate>${selected === 'nginx' ? nginxFieldsMarkup() : fieldsMarkup(definition, values[selected])}${selected === 'nginx' ? `<section class="nginx-review" aria-labelledby="nginx-review-title"><h2 id="nginx-review-title">Review before export</h2><ul id="nginx-review-sites"></ul>${nginxSelect('root', 'studio', 'profile', 'Output profile', nginxStudio.profile, 'Complete nginx.conf or a site fragment with supporting artifacts.', [{value: 'full-config', label: 'Complete nginx.conf'}, {value: 'site-fragment', label: 'Site fragment'}])}<p id="nginx-review-profile"></p><p>These are your selections, not validation results. Generate to check for missing or conflicting settings.</p></section><details class="validation-disclosure"><summary>What does Forge validate?</summary>${nginxCompatibilityMarkup()}</details>` : ''}<div id="form-message" class="form-message" role="alert" hidden></div><button class="button button-primary generate-button" type="submit">Generate configuration <span aria-hidden="true">→</span></button><p class="form-note">Inputs remain local. Forge does not connect to servers or run deployment commands.</p></form>
         </div>
         <aside class="panel preview-panel" aria-label="Generated file preview"><div class="panel-label"><span>02</span> / FILE PREVIEW</div><div id="artifact-tabs" class="artifact-tabs" aria-label="Generated artifacts"></div><div class="preview-heading"><div><span class="file-icon" aria-hidden="true">▤</span><strong id="filename">No file generated</strong></div><span id="artifact-role" class="role-badge">Waiting</span></div><pre id="preview" tabindex="0" aria-label="Configuration preview"><code id="output">Complete the form and generate a configuration.</code></pre><div id="preview-message" class="preview-message" aria-live="polite"></div><div class="preview-actions"><button id="copy" type="button" disabled>⧉ Copy</button><button id="download" type="button" disabled>↓ Download</button><button id="download-all" type="button" disabled hidden>↓ ZIP</button><button id="expand" type="button" disabled>⛶ Expand</button></div><section class="details" aria-labelledby="prerequisites-title"><h2 id="prerequisites-title">Prerequisites & cautions</h2><div id="prerequisites"><p>Generate a configuration to see target-host prerequisites.</p></div></section></aside>
       </section>
@@ -254,6 +307,7 @@ function renderWorkspace(): void {
     <section class="validation-bar" aria-label="Validation status"><strong><span aria-hidden="true">●</span> LOCAL GENERATION</strong><div id="validation-records"><span>○ Input not run</span><span>○ Static checks not run</span><span>△ Native validator unavailable</span><span>○ Target host not checked</span></div></section>
     <dialog id="expanded-preview" aria-labelledby="expanded-title"><div class="dialog-head"><div><p class="panel-label">EXPANDED FILE PREVIEW</p><h2 id="expanded-title">Generated configuration</h2></div><button id="close-expanded" type="button" aria-label="Close expanded preview">×</button></div><pre tabindex="0"><code id="expanded-output"></code></pre></dialog>`;
   bindWorkspace(); bindRoutes();
+  if (selected === 'nginx') updateNginxReview();
   if (staleResults[selected]) renderStaleState();
 }
 
@@ -271,7 +325,7 @@ function captureValues(): boolean {
       const scope = control.dataset.nginxScope;
       const key = control.dataset.nginxKey ?? '';
       const field = control.dataset.nginxField;
-      if (field === undefined) return;
+      if (field === undefined || (control instanceof HTMLInputElement && control.type === 'radio' && !control.checked)) return;
       const value: string | boolean = control instanceof HTMLInputElement && control.type === 'checkbox' ? control.checked : control.value;
       if (scope === 'root') Object.assign(nginxStudio, {[field]: value});
       else if (scope === 'site') {
@@ -297,6 +351,10 @@ function captureValues(): boolean {
 
 function nginxSite(key: string): NginxStudioSite | undefined { return nginxStudio.sites.find(site => site.key === key); }
 function rerenderNginxWorkspace(focusId?: string): void {
+  wardrobeOpen.clear();
+  if (focusId !== nginxControlId('studio', 'mode')) {
+    document.querySelectorAll<HTMLDetailsElement>('[data-wardrobe-id]').forEach(panel => wardrobeOpen.set(panel.dataset.wardrobeId ?? '', panel.open));
+  }
   if (currentResult !== null) { currentResult = null; selectedArtifactId = ''; staleResults.nginx = true; }
   renderWorkspace();
   if (focusId !== undefined) document.getElementById(focusId)?.focus();
@@ -339,6 +397,7 @@ function bindWorkspace(): void {
   form.addEventListener('input', event => {
     const changed = captureValues(); const target = event.target; if (target instanceof HTMLElement) clearFieldError(target.id);
     if (changed && currentResult !== null) invalidateGeneratedResult();
+    if (changed && selected === 'nginx') updateNginxReview();
     const nginxVisibilityControl = target instanceof HTMLInputElement || target instanceof HTMLSelectElement ? target : undefined;
     const nginxVisibilityField = nginxVisibilityControl?.dataset.nginxField;
     const nginxVisibilityId = nginxVisibilityControl?.id;
@@ -423,7 +482,14 @@ function showDiagnostics(diagnostics: readonly Diagnostic[]): void {
       if (message instanceof HTMLElement) { message.hidden = false; message.textContent = diagnostic.message; }
     }
     else if (field === undefined) general.push(diagnostic.message);
-    else { setText(`${field}-error`, diagnostic.message); document.getElementById(field)?.setAttribute('aria-invalid', 'true'); document.querySelector(`[data-field-wrap="${field}"]`)?.classList.add('has-error'); }
+    else {
+      setText(`${field}-error`, diagnostic.message);
+      const target = document.getElementById(field);
+      target?.setAttribute('aria-invalid', 'true');
+      const panel = (target ?? document.getElementById(`${field}-error`))?.closest('details[data-wardrobe-id]');
+      if (panel instanceof HTMLDetailsElement) panel.open = true;
+      document.querySelector(`[data-field-wrap="${field}"]`)?.classList.add('has-error');
+    }
   }
   const message = document.getElementById('form-message'); if (message instanceof HTMLElement) { message.hidden = general.length === 0; message.textContent = general.join(' '); }
   document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();

@@ -206,3 +206,45 @@ dialog pre { height: calc(100% - 83px); padding: 22px; overflow: auto; border: 0
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Nginx Capability Wardrobe: ordinary controls stay in the existing form. */
+.workflow-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.workflow-option { display: flex; align-items: flex-start; gap: 8px; min-height: 54px; padding: 10px; background: var(--panel-strong); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+.workflow-option:has(:checked) { border-color: var(--accent); background: var(--panel-soft); }
+.workflow-option input { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
+.workflow-option strong, .workflow-option small { display: block; }
+.workflow-option small { margin-top: 3px; color: var(--muted); line-height: 1.35; }
+.capability-wardrobe, .nginx-review { margin: 16px 0; }
+.capability-wardrobe h3, .nginx-review h2 { margin: 0 0 4px; font-size: 15px; }
+.capability-wardrobe > p, .nginx-review p { margin: 0 0 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.wardrobe-list { display: grid; gap: 5px; }
+.wardrobe-panel { border: 1px solid var(--line); background: var(--panel-strong); border-radius: 7px; min-width: 0; }
+.wardrobe-panel > summary { min-height: 44px; padding: 10px; cursor: pointer; font-size: 12px; color: var(--text); }
+.wardrobe-panel > summary small { margin-inline-start: 8px; color: var(--muted); font-size: 11px; }
+.wardrobe-panel[open] > summary { border-bottom: 1px solid var(--line); }
+.wardrobe-controls { padding: 10px; min-width: 0; }
+.wardrobe-controls > fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+.wardrobe-controls > fieldset > legend { margin-bottom: 8px; }
+.nginx-review { background: var(--panel-strong); padding: 12px; border: 1px solid var(--line); border-radius: 7px; }
+.nginx-review ul { padding: 0; margin: 0 0 8px; list-style: none; }
+.nginx-review li { font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.nginx-review li + li { margin-top: 7px; }
+.nginx-review li strong { display: block; }
+.validation-disclosure { margin-bottom: 12px; }
+.validation-disclosure > summary { padding: 8px 0; cursor: pointer; font-size: 12px; }
+@media (max-width: 380px) { .workflow-options { grid-template-columns: minmax(0, 1fr); } }
+.nginx-studio-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
+.nginx-studio-toolbar > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; padding-top: 4px; }
+.nginx-studio-toolbar button { min-height: 34px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--panel-strong); }
+.nginx-studio-toolbar .field { max-width: 200px; gap: 4px; }
+.nginx-studio-toolbar .field small, .site-card .field small, .nginx-review .field small { min-height: 0; }
+.nginx-studio-toolbar .field select { height: 34px; }
+.site-card .workflow-picker { margin-top: 12px; padding: 10px 0 14px; }
+.site-card > fieldset:not(.workflow-picker) { padding: 12px 0; }
+.site-card .field-grid { margin-top: 8px; }
+.wardrobe-controls > .field-grid { margin-top: 0; }
+.nginx-review .field select { border-color: var(--line); }
+@media (min-width: 1050px) {
+  .wardrobe-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wardrobe-panel[open] { grid-column: 1 / -1; }
+}

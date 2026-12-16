@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, codex/nginx-routing-rate-runtime]
+    branches: [main, codex/nginx-routing-rate-runtime, codex/nginx-capability-wardrobe]
   pull_request:
     branches: [main, codex/m0-repository-consolidation, codex/m1a-nginx-studio-capabilities]
 permissions:

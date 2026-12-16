@@ -1,0 +1,5 @@
+# Nginx Capability Wardrobe
+The workflow selection and grouped capability panels use existing typed Studio inputs. Opening a panel never changes the configuration. Basic starts with closed panels; Advanced opens them by default and enables multi-site editing. Review lists selections, not validated readiness. Generation still runs the existing checks and opens any panel containing a field error.
+
+## Follow-up: recommendations on generated configurations
+After successful generation, propose optional, deterministic recommendations using the normalized selections and generated artifacts. Each recommendation should explain what Forge observed, which condition would make it relevant, and which capability to open. Do not infer server state or rewrite output. For example, suggest HTTPS only conditionally when there is no local TLS configuration and TLS is not already terminated in front of this server. Keep recommendations distinct from blocking diagnostics and from native or target-host validation. Recommendations are not implemented by the Wardrobe.
